@@ -1,0 +1,308 @@
+package id.keluarga.jaga;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.ViewGroup;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.text.SimpleDateFormat;
+import java.time.OffsetDateTime;
+import java.util.Date;
+import java.util.Locale;
+
+/** Peta realtime dan tombol kontrol untuk satu anak. */
+public class DeviceActivity extends Activity {
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private String id;
+    private JSONObject dev;
+    private Live live;
+    private WebView map;
+    private TextView status, usage;
+    private boolean mapReady, visible;
+    private double lat = Double.NaN, lon = Double.NaN;
+    private long fixAt;
+
+    private final Runnable poll = new Runnable() {
+        @Override public void run() {
+            if (!visible) return;
+            refresh();
+            if (live != null) { live.ensure(); live.send("live"); }
+            ui.postDelayed(this, 15000);
+        }
+    };
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        id = getIntent().getStringExtra("id");
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setFitsSystemWindows(true);
+
+        map = new WebView(this);
+        map.getSettings().setJavaScriptEnabled(true);
+        map.getSettings().setUserAgentString(map.getSettings().getUserAgentString() + " JagaKeluarga/1.0");
+        map.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView v, String url) { mapReady = true; drawAll(); }
+        });
+        map.loadDataWithBaseURL("https://jagakeluarga.app/", MAP, "text/html", "utf-8", null);
+        int h = getResources().getDisplayMetrics().heightPixels * 2 / 5;
+        root.addView(map, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
+
+        LinearLayout l = Ui.column(this);
+        status = Ui.text(l, "Memuat…", 15);
+        Ui.button(l, "🔒 Kunci HP", () -> lock(true));
+        Ui.button(l, "🔓 Buka kunci", () -> lock(false));
+        Ui.button(l, "🔔 Bunyikan alarm (cari HP)", () -> command("ring", ""));
+        Ui.button(l, "✉️ Kirim pesan", this::message);
+        Ui.button(l, "🕘 Jejak 24 jam", this::history);
+        Ui.button(l, "🗺️ Buka di Google Maps", () -> {
+            if (Double.isNaN(lat)) return;
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://www.google.com/maps/search/?api=1&query=" + lat + "," + lon)));
+            } catch (Exception e) { Ui.toast(this, "Tidak ada aplikasi peta/browser"); }
+        });
+        Ui.button(l, "📍 Zona (Rumah, Sekolah, dll.)", this::zonesDialog);
+        Ui.button(l, "⚙️ Jam tidur dan nomor telepon", this::rules);
+        Ui.button(l, "Hapus perangkat ini", this::remove);
+        usage = Ui.text(l, "", 14);
+        android.widget.ScrollView s = new android.widget.ScrollView(this);
+        s.addView(l);
+        root.addView(s, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        setContentView(root);
+    }
+
+    @Override protected void onResume() { super.onResume(); visible = true; ui.post(poll); }
+
+    @Override protected void onPause() { super.onPause(); visible = false; ui.removeCallbacks(poll); }
+
+    @Override protected void onDestroy() {
+        if (live != null) live.close();
+        map.destroy();
+        super.onDestroy();
+    }
+
+    private void refresh() {
+        Ui.run(this, () -> {
+            Object o = Api.rpc(this, "get_device", Api.args("p_id", id));
+            if (!(o instanceof JSONObject)) return;
+            JSONObject d = (JSONObject) o;
+            runOnUiThread(() -> show(d));
+        });
+    }
+
+    private void show(JSONObject d) {
+        if (isDestroyed()) return;
+        dev = d;
+        setTitle(d.optString("name"));
+        if (live == null) {
+            live = new Live(id, d.optString("secret"), false, text -> runOnUiThread(() -> onLive(text)));
+        }
+        if (!d.isNull("lat") && !d.isNull("loc_at")) {
+            long t = parse(d.optString("loc_at"));
+            if (t >= fixAt) { fixAt = t; lat = d.optDouble("lat"); lon = d.optDouble("lon"); drawPoint(d.optDouble("acc", 0)); }
+        }
+        drawZone();
+        describe();
+        StringBuilder u = new StringBuilder("Pemakaian aplikasi hari ini (perkiraan):\n");
+        JSONArray a = d.optJSONArray("usage");
+        if (a == null || a.length() == 0) u.append("belum ada data / izin akses pemakaian belum diberikan");
+        else for (int i = 0; i < a.length(); i++) {
+            JSONObject x = a.optJSONObject(i);
+            u.append("• ").append(x.optString("app")).append(": ").append(x.optInt("min")).append(" menit\n");
+        }
+        usage.setText(u.toString());
+    }
+
+    private void onLive(String text) {
+        if (isDestroyed()) return;
+        try {
+            JSONObject j = new JSONObject(text);
+            if (j.has("lat") && j.getLong("t") > fixAt) {
+                fixAt = j.getLong("t");
+                lat = j.getDouble("lat");
+                lon = j.getDouble("lon");
+                drawPoint(j.optDouble("acc", 0));
+                describe();
+            } else if (j.has("sync")) refresh();
+        } catch (Exception ignored) { }
+    }
+
+    private void describe() {
+        if (dev == null) return;
+        SimpleDateFormat f = new SimpleDateFormat("d MMM HH:mm:ss", new Locale("id", "ID"));
+        long seen = dev.isNull("last_seen") ? 0 : parse(dev.optString("last_seen"));
+        boolean online = System.currentTimeMillis() - seen < 90000;
+        String s = (online ? "🟢 Online" : "🔴 Offline" + (seen > 0 ? ", terakhir " + f.format(new Date(seen)) : ""))
+                + "\nLokasi: " + (fixAt > 0 ? f.format(new Date(fixAt)) : "belum ada")
+                + "\nBaterai: " + (dev.isNull("battery") ? "?" : dev.optInt("battery") + "%")
+                + (dev.optBoolean("charging") ? " (mengisi daya)" : "")
+                + "\nPerintah kunci: " + (dev.optBoolean("locked") ? "TERKUNCI" : "terbuka");
+        if (!dev.isNull("admin_ok") && !dev.optBoolean("admin_ok")) s += "\n⚠️ Admin perangkat belum aktif di HP anak";
+        if (!dev.isNull("overlay_ok") && !dev.optBoolean("overlay_ok")) s += "\n⚠️ Izin layar kunci belum aktif di HP anak";
+        status.setText(s);
+    }
+
+    private static long parse(String iso) {
+        try { return OffsetDateTime.parse(iso).toInstant().toEpochMilli(); }
+        catch (Exception e) { return 0; }
+    }
+
+    private void js(String code) { if (mapReady) map.evaluateJavascript(code, null); }
+
+    private void drawPoint(double acc) {
+        if (!Double.isNaN(lat)) js("upd(" + lat + "," + lon + "," + (Double.isNaN(acc) ? 0 : acc) + ")");
+    }
+
+    private void drawZone() {
+        if (dev == null) return;
+        JSONArray z = dev.optJSONArray("zones");
+        js("zones(" + (z == null ? "[]" : z.toString()) + ")");
+    }
+
+    private void drawAll() { drawPoint(0); drawZone(); }
+
+    private void done(String msg) {
+        if (live != null) live.send("sync");
+        Ui.toast(this, msg);
+        refresh();
+    }
+
+    private void lock(boolean on) {
+        Ui.run(this, () -> {
+            Api.rpc(this, "set_lock", Api.args("p_id", id, "p_locked", on));
+            done(on ? "Perintah kunci dikirim" : "Perintah buka kunci dikirim");
+        });
+    }
+
+    private void command(String type, String body) {
+        Ui.run(this, () -> {
+            Api.rpc(this, "send_command", Api.args("p_id", id, "p_type", type, "p_body", body));
+            done("Perintah dikirim");
+        });
+    }
+
+    private void message() {
+        EditText e = new EditText(this);
+        new AlertDialog.Builder(this).setTitle("Pesan untuk anak").setView(e)
+                .setPositiveButton("Kirim", (d, w) -> command("message", e.getText().toString()))
+                .setNegativeButton("Batal", null).show();
+    }
+
+    private void history() {
+        Ui.run(this, () -> {
+            JSONArray a = (JSONArray) Api.rpc(this, "get_history", Api.args("p_id", id, "p_hours", 24));
+            runOnUiThread(() -> {
+                js("trail(" + a.toString() + ")");
+                Ui.toast(this, a.length() + " titik jejak");
+            });
+        });
+    }
+
+    private void saveRules(String start, String end, JSONArray zones, String phone, String okMsg) {
+        Object[] v = {"p_id", id, "p_sleep_start", start, "p_sleep_end", end, "p_zones", zones, "p_phone", phone};
+        Ui.run(this, () -> { Api.rpc(this, "set_rules", Api.args(v)); done(okMsg); });
+    }
+
+    private void rules() {
+        if (dev == null) return;
+        LinearLayout l = Ui.column(this);
+        Ui.text(l, "Jam tidur (HP terkunci otomatis). Kosongkan untuk mematikan.", 14);
+        EditText from = Ui.input(l, "Mulai, contoh 21:00", InputType.TYPE_CLASS_DATETIME);
+        EditText to = Ui.input(l, "Selesai, contoh 05:00", InputType.TYPE_CLASS_DATETIME);
+        Ui.text(l, "Nomor telepon orang tua (tombol di layar kunci)", 14);
+        EditText phone = Ui.input(l, "08…", InputType.TYPE_CLASS_PHONE);
+        from.setText(dev.optString("sleep_start"));
+        to.setText(dev.optString("sleep_end"));
+        phone.setText(dev.optString("parent_phone"));
+        new AlertDialog.Builder(this).setTitle("Aturan").setView(l).setNegativeButton("Batal", null)
+                .setPositiveButton("Simpan", (d, w) -> {
+                    String a = from.getText().toString().trim(), b = to.getText().toString().trim();
+                    String re = "([01]\\d|2[0-3]):[0-5]\\d";
+                    if (!(a.isEmpty() && b.isEmpty()) && !(a.matches(re) && b.matches(re))) {
+                        Ui.toast(this, "Format jam harus JJ:MM, contoh 05:00. Aturan tidak disimpan.");
+                        return;
+                    }
+                    JSONArray z = dev.optJSONArray("zones");
+                    saveRules(a, b, z == null ? new JSONArray() : z, phone.getText().toString().trim(), "Aturan disimpan");
+                }).show();
+    }
+
+    private void zonesDialog() {
+        if (dev == null) return;
+        final JSONArray z;
+        try { z = new JSONArray(dev.optJSONArray("zones") == null ? "[]" : dev.optJSONArray("zones").toString()); }
+        catch (Exception e) { return; }
+        LinearLayout box = Ui.column(this);
+        LinearLayout items = new LinearLayout(this);
+        items.setOrientation(LinearLayout.VERTICAL);
+        Ui.add(box, items);
+        Runnable[] redraw = new Runnable[1];
+        redraw[0] = () -> {
+            items.removeAllViews();
+            if (z.length() == 0) Ui.text(items, "Belum ada zona.", 14);
+            for (int i = 0; i < z.length(); i++) {
+                JSONObject o = z.optJSONObject(i);
+                int idx = i;
+                Ui.button(items, "🗑 " + o.optString("n") + " (" + o.optInt("r") + " m)", () -> { z.remove(idx); redraw[0].run(); });
+            }
+        };
+        redraw[0].run();
+        Ui.text(box, "Tambah zona di posisi anak sekarang:", 14);
+        EditText name = Ui.input(box, "Nama, contoh Rumah / Sekolah", InputType.TYPE_CLASS_TEXT);
+        EditText radius = Ui.input(box, "Radius meter, contoh 150", InputType.TYPE_CLASS_NUMBER);
+        Ui.button(box, "+ Tambah", () -> {
+            int r;
+            try { r = Integer.parseInt(radius.getText().toString().trim()); } catch (Exception e) { r = 0; }
+            String n = name.getText().toString().trim();
+            if (Double.isNaN(lat)) { Ui.toast(this, "Posisi anak belum diketahui"); return; }
+            if (n.isEmpty() || r < 50 || r > 5000) { Ui.toast(this, "Isi nama dan radius 50 sampai 5000 meter"); return; }
+            if (z.length() >= 8) { Ui.toast(this, "Maksimal 8 zona"); return; }
+            try { z.put(new JSONObject().put("n", n.length() > 20 ? n.substring(0, 20) : n).put("lat", lat).put("lon", lon).put("r", r)); }
+            catch (Exception e) { return; }
+            name.setText("");
+            redraw[0].run();
+        });
+        android.widget.ScrollView s = new android.widget.ScrollView(this);
+        s.addView(box);
+        new AlertDialog.Builder(this).setTitle("Zona").setView(s).setNegativeButton("Batal", null)
+                .setPositiveButton("Simpan", (d, w) -> saveRules(dev.optString("sleep_start"), dev.optString("sleep_end"),
+                        z, dev.optString("parent_phone"), "Zona disimpan")).show();
+    }
+
+    private void remove() {
+        new AlertDialog.Builder(this).setTitle("Hapus perangkat?")
+                .setMessage("Pemantauan di HP anak akan berhenti dan riwayatnya dihapus.")
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Hapus", (d, w) -> Ui.run(this, () -> {
+                    Api.rpc(this, "remove_device", Api.args("p_id", id));
+                    if (live != null) live.send("sync");
+                    runOnUiThread(this::finish);
+                })).show();
+    }
+
+    private static final String MAP = "<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            + "<link rel='stylesheet' href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'>"
+            + "<script src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'></script>"
+            + "<style>html,body,#m{height:100%;margin:0}</style><div id='m'></div><script>"
+            + "var m=L.map('m').setView([-2.5,118],4),p,c,zs=[],t,first=true;"
+            + "L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(m);"
+            + "function upd(a,o,r){var x=[a,o];if(!p){p=L.circleMarker(x,{radius:9,color:'#fff',fillColor:'#0f766e',fillOpacity:1}).addTo(m);"
+            + "c=L.circle(x,{radius:r,weight:1}).addTo(m)}p.setLatLng(x);c.setLatLng(x);c.setRadius(r);"
+            + "if(first){m.setView(x,16);first=false}else m.panTo(x)}"
+            + "function zones(a){zs.forEach(function(x){m.removeLayer(x)});zs=[];a.forEach(function(q){var c=L.circle([q.lat,q.lon],{radius:q.r,color:'#16a34a'}).addTo(m);"
+            + "var e=document.createElement('div');e.textContent=q.n;c.bindTooltip(e,{permanent:true});zs.push(c)})}"
+            + "function trail(q){if(t)m.removeLayer(t);t=L.polyline(q,{color:'#ea580c'}).addTo(m);if(q.length>1)m.fitBounds(t.getBounds())}"
+            + "</script>";
+}

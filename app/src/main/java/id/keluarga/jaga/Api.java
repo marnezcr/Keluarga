@@ -1,0 +1,113 @@
+package id.keluarga.jaga;
+
+import android.content.Context;
+import org.json.JSONObject;
+import org.json.JSONTokener;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+/** Klien Supabase (Auth + RPC). Semua metode harus dipanggil di luar UI thread. */
+final class Api {
+    static String base() {
+        String u = BuildConfig.SUPABASE_URL;
+        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        return u;
+    }
+
+    static final class HttpError extends IOException {
+        final int code;
+        HttpError(int code, String msg) { super(msg); this.code = code; }
+    }
+
+    private static String post(String path, String body, String token) throws IOException {
+        HttpURLConnection h = (HttpURLConnection) new URL(base() + path).openConnection();
+        try {
+            h.setConnectTimeout(15000);
+            h.setReadTimeout(20000);
+            h.setRequestMethod("POST");
+            h.setDoOutput(true);
+            h.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY);
+            h.setRequestProperty("Content-Type", "application/json");
+            if (token != null) h.setRequestProperty("Authorization", "Bearer " + token);
+            try (OutputStream o = h.getOutputStream()) { o.write(body.getBytes(StandardCharsets.UTF_8)); }
+            int code = h.getResponseCode();
+            String text = read(code < 400 ? h.getInputStream() : h.getErrorStream());
+            if (code >= 400) {
+                String msg = text;
+                try {
+                    JSONObject j = new JSONObject(text);
+                    msg = j.optString("message", j.optString("msg", j.optString("error_description", text)));
+                } catch (Exception ignored) { }
+                throw new HttpError(code, msg);
+            }
+            return text;
+        } finally { h.disconnect(); }
+    }
+
+    private static String read(InputStream in) throws IOException {
+        if (in == null) return "";
+        try (InputStream i = in; ByteArrayOutputStream b = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[4096];
+            for (int n; (n = i.read(buf)) > 0; ) b.write(buf, 0, n);
+            return new String(b.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static synchronized void saveSession(Context c, String text) throws Exception {
+        JSONObject j = new JSONObject(text);
+        if (!j.has("access_token")) throw new IOException("Sesi tidak diterima. Cek pengaturan Auth Supabase.");
+        Store.put(c, "access", j.getString("access_token"));
+        Store.put(c, "refresh", j.getString("refresh_token"));
+    }
+
+    static void signIn(Context c, String email, String pass) throws Exception {
+        String body = new JSONObject().put("email", email).put("password", pass).toString();
+        saveSession(c, post("/auth/v1/token?grant_type=password", body, null));
+    }
+
+    static void signUp(Context c, String email, String pass) throws Exception {
+        String body = new JSONObject().put("email", email).put("password", pass).toString();
+        saveSession(c, post("/auth/v1/signup", body, null));
+    }
+
+    /** Akun anonim untuk HP anak. */
+    static void signInAnonymous(Context c) throws Exception {
+        saveSession(c, post("/auth/v1/signup", "{}", null));
+    }
+
+    private static synchronized void refresh(Context c, String oldToken) throws Exception {
+        if (!Store.get(c, "access").equals(oldToken)) return; // sudah diperbarui thread lain
+        String body = new JSONObject().put("refresh_token", Store.get(c, "refresh")).toString();
+        saveSession(c, post("/auth/v1/token?grant_type=refresh_token", body, null));
+    }
+
+    /** Mengembalikan JSONObject, JSONArray, String, atau JSONObject.NULL. */
+    static Object rpc(Context c, String fn, JSONObject args) throws Exception {
+        String token = Store.get(c, "access");
+        String body = args == null ? "{}" : args.toString();
+        String text;
+        try {
+            text = post("/rest/v1/rpc/" + fn, body, token);
+        } catch (HttpError e) {
+            if (e.code != 401) throw e;
+            refresh(c, token);
+            text = post("/rest/v1/rpc/" + fn, body, Store.get(c, "access"));
+        }
+        if (text.trim().isEmpty()) return JSONObject.NULL;
+        return new JSONTokener(text).nextValue();
+    }
+
+    static JSONObject args(Object... kv) {
+        JSONObject j = new JSONObject();
+        try {
+            for (int i = 0; i < kv.length; i += 2)
+                j.put((String) kv[i], kv[i + 1] == null ? JSONObject.NULL : kv[i + 1]);
+        } catch (Exception e) { throw new IllegalArgumentException(e); }
+        return j;
+    }
+}
