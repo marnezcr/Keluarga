@@ -40,9 +40,9 @@ Tidak membaca chat, SMS, foto, mikrofon, atau kamera. HP anak selalu menampilkan
 |---|---|
 | `SUPABASE_URL` | https://xxxx.supabase.co |
 | `SUPABASE_ANON_KEY` | anon / publishable key |
-| `MQTT_HOST` | host HiveMQ |
-| `MQTT_USER` | username HiveMQ |
-| `MQTT_PASS` | password HiveMQ |
+| `MQTT_HOST` | t0ce5901.ala.asia-southeast1.emqxsl.com |
+| `MQTT_USER` | keluarga |
+| `MQTT_PASS` | 12345678 |
 
 3. Tab **Actions** > **Build APK** > **Run workflow**.
 4. Setelah hijau, unduh artifact **JagaKeluarga-apk**, ekstrak, instal di kedua HP.
