@@ -20,25 +20,27 @@ import java.text.SimpleDateFormat;
 import java.time.OffsetDateTime;
 import java.util.Date;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Peta realtime dan tombol kontrol untuk satu anak. */
 public class DeviceActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private String id;
     private JSONObject dev;
-    private Live live;
     private WebView map;
     private TextView status, usage;
     private boolean mapReady, visible;
     private double lat = Double.NaN, lon = Double.NaN;
     private long fixAt;
+    private final AtomicBoolean busy = new AtomicBoolean();
+    private volatile int fails;
 
+    /** Selama layar ini terbuka: ambil data tiap 4 detik. Tiap panggilan juga memberi tahu HP anak agar melapor lebih cepat. */
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             if (!visible) return;
             refresh();
-            if (live != null) { live.ensure(); live.send("live"); }
-            ui.postDelayed(this, 15000);
+            ui.postDelayed(this, 4000);
         }
     };
 
@@ -88,17 +90,21 @@ public class DeviceActivity extends Activity {
     @Override protected void onPause() { super.onPause(); visible = false; ui.removeCallbacks(poll); }
 
     @Override protected void onDestroy() {
-        if (live != null) live.close();
         map.destroy();
         super.onDestroy();
     }
 
     private void refresh() {
-        Ui.run(this, () -> {
-            Object o = Api.rpc(this, "get_device", Api.args("p_id", id));
-            if (!(o instanceof JSONObject)) return;
-            JSONObject d = (JSONObject) o;
-            runOnUiThread(() -> show(d));
+        if (!busy.compareAndSet(false, true)) return; // permintaan sebelumnya belum selesai
+        Ui.IO.execute(() -> {
+            try {
+                Object o = Api.rpc(this, "watch_device", Api.args("p_id", id));
+                fails = 0;
+                if (o instanceof JSONObject) { JSONObject d = (JSONObject) o; runOnUiThread(() -> show(d)); }
+                else if (o == JSONObject.NULL) runOnUiThread(this::finish); // perangkat sudah dihapus / bukan lagi keluarga Anda
+            } catch (Exception e) {
+                if (++fails == 3) Ui.toast(this, "Koneksi bermasalah, mencoba lagi…");
+            } finally { busy.set(false); }
         });
     }
 
@@ -106,9 +112,6 @@ public class DeviceActivity extends Activity {
         if (isDestroyed()) return;
         dev = d;
         setTitle(d.optString("name"));
-        if (live == null) {
-            live = new Live(id, d.optString("secret"), false, text -> runOnUiThread(() -> onLive(text)));
-        }
         if (!d.isNull("lat") && !d.isNull("loc_at")) {
             long t = parse(d.optString("loc_at"));
             if (t >= fixAt) { fixAt = t; lat = d.optDouble("lat"); lon = d.optDouble("lon"); drawPoint(d.optDouble("acc", 0)); }
@@ -123,20 +126,6 @@ public class DeviceActivity extends Activity {
             u.append("• ").append(x.optString("app")).append(": ").append(x.optInt("min")).append(" menit\n");
         }
         usage.setText(u.toString());
-    }
-
-    private void onLive(String text) {
-        if (isDestroyed()) return;
-        try {
-            JSONObject j = new JSONObject(text);
-            if (j.has("lat") && j.getLong("t") > fixAt) {
-                fixAt = j.getLong("t");
-                lat = j.getDouble("lat");
-                lon = j.getDouble("lon");
-                drawPoint(j.optDouble("acc", 0));
-                describe();
-            } else if (j.has("sync")) refresh();
-        } catch (Exception ignored) { }
     }
 
     private void describe() {
@@ -174,7 +163,6 @@ public class DeviceActivity extends Activity {
     private void drawAll() { drawPoint(0); drawZone(); }
 
     private void done(String msg) {
-        if (live != null) live.send("sync");
         Ui.toast(this, msg);
         refresh();
     }
@@ -287,7 +275,6 @@ public class DeviceActivity extends Activity {
                 .setNegativeButton("Batal", null)
                 .setPositiveButton("Hapus", (d, w) -> Ui.run(this, () -> {
                     Api.rpc(this, "remove_device", Api.args("p_id", id));
-                    if (live != null) live.send("sync");
                     runOnUiThread(this::finish);
                 })).show();
     }

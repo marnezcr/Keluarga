@@ -15,20 +15,14 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          MQTT_HOST: ${{ secrets.MQTT_HOST }}
-          MQTT_USER: ${{ secrets.MQTT_USER }}
-          MQTT_PASS: ${{ secrets.MQTT_PASS }}
         run: |
-          for v in SUPABASE_URL SUPABASE_ANON_KEY MQTT_HOST MQTT_USER MQTT_PASS; do
+          for v in SUPABASE_URL SUPABASE_ANON_KEY; do
             if [ -z "${!v}" ]; then echo "::error::Secret $v belum diisi"; exit 1; fi
           done
       - name: Build
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          MQTT_HOST: ${{ secrets.MQTT_HOST }}
-          MQTT_USER: ${{ secrets.MQTT_USER }}
-          MQTT_PASS: ${{ secrets.MQTT_PASS }}
         run: gradle :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:

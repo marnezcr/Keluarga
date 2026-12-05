@@ -1,6 +1,7 @@
 package id.keluarga.jaga;
 
 import android.content.Context;
+import android.util.Base64;
 import org.json.JSONObject;
 import org.json.JSONTokener;
 import java.io.ByteArrayOutputStream;
@@ -70,9 +71,23 @@ final class Api {
         saveSession(c, post("/auth/v1/token?grant_type=password", body, null));
     }
 
-    static void signUp(Context c, String email, String pass) throws Exception {
+    /** true = akun dibuat dan kode aktivasi dikirim ke email; false = langsung masuk (Confirm email mati di Supabase). */
+    static boolean signUp(Context c, String email, String pass) throws Exception {
         String body = new JSONObject().put("email", email).put("password", pass).toString();
-        saveSession(c, post("/auth/v1/signup", body, null));
+        String text = post("/auth/v1/signup", body, null);
+        if (new JSONObject(text).has("access_token")) { saveSession(c, text); return false; }
+        return true;
+    }
+
+    /** Aktivasi akun dengan kode dari email; bila benar, langsung masuk. */
+    static void verifySignup(Context c, String email, String code) throws Exception {
+        String body = new JSONObject().put("type", "signup").put("email", email).put("token", code).toString();
+        saveSession(c, post("/auth/v1/verify", body, null));
+    }
+
+    /** Kirim ulang kode aktivasi (Supabase membatasi, bawaan 1 kali per menit). */
+    static void resendSignup(String email) throws Exception {
+        post("/auth/v1/resend", new JSONObject().put("type", "signup").put("email", email).toString(), null);
     }
 
     /** Akun anonim untuk HP anak. */
@@ -84,6 +99,21 @@ final class Api {
         if (!Store.get(c, "access").equals(oldToken)) return; // sudah diperbarui thread lain
         String body = new JSONObject().put("refresh_token", Store.get(c, "refresh")).toString();
         saveSession(c, post("/auth/v1/token?grant_type=refresh_token", body, null));
+    }
+
+    /** Token akses yang masih berlaku (diperbarui otomatis bila sisa waktunya kurang dari 5 menit). */
+    static String token(Context c) throws Exception {
+        String t = Store.get(c, "access");
+        if (t.isEmpty()) throw new IOException("Belum masuk");
+        if (secondsLeft(t) < 300) { refresh(c, t); t = Store.get(c, "access"); }
+        return t;
+    }
+
+    private static long secondsLeft(String jwt) {
+        try {
+            byte[] b = Base64.decode(jwt.split("\\.")[1], Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
+            return new JSONObject(new String(b, StandardCharsets.UTF_8)).getLong("exp") - System.currentTimeMillis() / 1000;
+        } catch (Exception e) { return 0; }
     }
 
     /** Mengembalikan JSONObject, JSONArray, String, atau JSONObject.NULL. */

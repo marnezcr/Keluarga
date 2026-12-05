@@ -3,7 +3,7 @@
 Satu APK, dua mode: **Orang Tua** dan **Anak**.
 
 ## Fitur
-- Lokasi anak realtime di peta, jejak 24 jam, buka di Google Maps
+- Lokasi anak hampir realtime di peta, jejak 24 jam, buka di Google Maps
 - Kunci / buka kunci HP dari jauh, jam tidur otomatis
 - Beberapa zona bernama (Rumah, Sekolah, dst., maks. 8) dengan peringatan "tiba" dan "berangkat"
 - Alarm cari HP, kirim pesan
@@ -14,25 +14,31 @@ Satu APK, dua mode: **Orang Tua** dan **Anak**.
 
 Tidak membaca chat, SMS, foto, mikrofon, atau kamera. HP anak selalu menampilkan notifikasi.
 
-## Alur
-- **Supabase**: akun, pemasangan, status kunci, perintah, riwayat, peringatan. Tabel tertutup; akses hanya lewat fungsi yang memeriksa pemilik.
-- **HiveMQ**: jalur cepat. Lokasi live dan "sinyal bangunkan", dienkripsi AES-256-GCM dengan kunci unik per anak.
-- Perintah kunci tidak dibawa MQTT, jadi tidak bisa dipalsukan lewat broker. Bila MQTT mati, aplikasi tetap sinkron lewat Supabase tiap ~20 detik.
+## Alur (hanya Supabase)
+- **Supabase** mengurus semuanya: akun, pemasangan, keluarga, lokasi, status kunci, perintah, riwayat, dan peringatan. Tabel tertutup; akses hanya lewat fungsi yang memeriksa pemilik/keluarga.
+- **HP orang tua** mengambil data tiap ~4 detik selama layar anak dibuka (fungsi `watch_device`). Setiap pengambilan juga menandai "sedang dilihat" selama 20 detik.
+- **HP anak** melapor tiap ~20 detik. Begitu membaca penanda "sedang dilihat", ia melapor tiap ~5 detik dan GPS dirapatkan; kembali ke ~20 detik sekitar 30 detik setelah orang tua menutup layar.
+- **Keluarga**: banyak orang tua bisa tergabung di satu keluarga (undang lewat QR/kode); banyak keluarga bisa memakai satu project Supabase dengan data terpisah. Keluarga lain cukup memasang APK dan mendaftar.
+- Tidak ada broker MQTT/EMQX, JWT khusus, hook token, maupun kunci enkripsi per anak. Lalu lintas ke Supabase memakai HTTPS.
 
 ## 1. Supabase
 1. Buat project di supabase.com.
 2. **SQL Editor** > tempel seluruh `supabase/schema.sql` > Run.
 3. **Authentication** > pengaturan Sign In / Providers:
    - aktifkan **Allow anonymous sign-ins** (untuk HP anak)
-   - provider Email: matikan **Confirm email**
-4. Salin **Project URL** dan **anon / publishable key** (Project Settings > API). Jangan pakai service_role / secret key.
+   - provider Email: biarkan **Confirm email** menyala (aktivasi lewat kode di email)
+4. **Email untuk kode aktivasi** (wajib, kalau tidak pendaftar tidak menerima email):
+   - Email bawaan Supabase hanya 2 email per jam dan hanya ke anggota tim, jadi pasang **SMTP kustom**: **Authentication > Emails > SMTP Settings** (mis. Resend, Brevo, atau SMTP Gmail dengan sandi aplikasi).
+   - Setelah itu naikkan batas di **Authentication > Rate Limits > Rate limit for sending emails** (mis. 100 per jam).
+   - **Authentication > Emails > Templates > Confirm sign up**: ubah isi agar memuat kode, bukan tautan, misalnya:
+     - Subject: `Kode aktivasi Jaga Keluarga`
+     - Body: `<p>Kode aktivasi Anda:</p><h2>{{ .Token }}</h2><p>Berlaku 1 jam. Abaikan email ini bila Anda tidak mendaftar.</p>`
+   - Kode berupa 6 digit angka (bawaan Supabase; ini yang terpendek).
+5. Salin **Project URL** dan **anon / publishable key** (Project Settings > API). Jangan pakai service_role / secret key.
 
-## 2. HiveMQ Cloud
-1. Buat cluster gratis di console.hivemq.cloud.
-2. **Access Management**: buat username + password dengan izin Publish and Subscribe.
-3. Salin host cluster, contoh `abc123.s1.eu.hivemq.cloud` (tanpa `ssl://` dan tanpa port).
+Selesai. Tidak perlu hook, EMQX, atau pengaturan lain. Bila Confirm email dimatikan, aplikasi tetap jalan: pendaftar langsung masuk tanpa kode (tidak disarankan, siapa saja bisa memakai email milik orang lain).
 
-## 3. GitHub
+## 2. GitHub
 1. Buat repository **Private**, upload **isi** ZIP ini (termasuk folder tersembunyi `.github`).
 2. **Settings > Secrets and variables > Actions > New repository secret**:
 
@@ -40,19 +46,23 @@ Tidak membaca chat, SMS, foto, mikrofon, atau kamera. HP anak selalu menampilkan
 |---|---|
 | `SUPABASE_URL` | https://xxxx.supabase.co |
 | `SUPABASE_ANON_KEY` | anon / publishable key |
-| `MQTT_HOST` | t0ce5901.ala.asia-southeast1.emqxsl.com |
-| `MQTT_USER` | keluarga |
-| `MQTT_PASS` | 12345678 |
 
 3. Tab **Actions** > **Build APK** > **Run workflow**.
 4. Setelah hijau, unduh artifact **JagaKeluarga-apk**, ekstrak, instal di kedua HP.
    (Run pertama saat upload akan gagal bila secrets belum diisi; jalankan ulang.)
 
+## 3. Keluarga lain memakai layanan ini
+Bagikan APK yang sama. Mereka cukup memasang, memilih **Saya Orang Tua**, lalu **Daftar**. Datanya terpisah dari keluarga lain, dan tidak ada yang perlu mereka atur di Supabase.
+
 ## 4. Pemakaian
-1. HP orang tua: **Saya Orang Tua** > Daftar > **Hubungkan HP anak** (muncul kode, berlaku 10 menit).
-2. HP anak: **Ini HP Anak** > baca persetujuan > isi nama dan kode.
-3. HP anak: aktifkan izin nomor 1 sampai 6 sampai semua ✅.
-4. Orang tua: buka nama anak; atur zona di 📍, jam tidur dan nomor telepon di ⚙️. Zona dibuat di posisi anak saat ini, jadi tambahkan saat anak sedang berada di rumah atau sekolah.
+1. HP orang tua: **Saya Orang Tua** > Daftar. Kode 6 digit dikirim ke email; masukkan di layar **Aktivasi akun**, lalu akun aktif dan langsung masuk. (Sudah punya akun: Masuk.) Orang tua lain (ayah/ibu) memasang APK yang sama, daftar, lalu **Keluarga > Gabung ke keluarga lain** (scan QR / kode dari **Keluarga > Undang orang tua lain**). Semua anggota melihat anak yang sama.
+2. HP anak: **Ini HP Anak** > baca persetujuan > centang. **QR dan kode 8 karakter langsung tampil** (berlaku 10 menit, diperbarui otomatis).
+3. HP orang tua: **+ Tambah anak** > **Scan QR dari HP anak** (atau **Masukkan kode**) > isi nama anak > Tambah.
+   HP anak otomatis berpindah ke layar izin begitu terhubung.
+4. HP anak: aktifkan izin nomor 1 sampai 6 sampai semua ✅.
+5. Orang tua: buka nama anak; atur zona di 📍, jam tidur dan nomor telepon di ⚙️. Zona dibuat di posisi anak saat ini, jadi tambahkan saat anak sedang berada di rumah atau sekolah.
+
+Scan QR memakai pemindai Google (Google Play Services), tanpa izin kamera. Bila HP orang tua tidak punya Play Services, pakai **Masukkan kode**.
 
 Android 13+ bisa memblokir izin untuk APK di luar Play Store ("Setelan dibatasi"):
 Pengaturan > Aplikasi > Jaga Keluarga > menu ⋮ > **Izinkan setelan terbatas**.
@@ -60,16 +70,35 @@ Pengaturan > Aplikasi > Jaga Keluarga > menu ⋮ > **Izinkan setelan terbatas**.
 Xiaomi / Oppo / Vivo / Realme: aktifkan juga **Mulai otomatis (Autostart)** dan baterai "Tanpa batasan".
 Di Xiaomi, izinkan juga "Tampilkan jendela pop-up saat berjalan di latar belakang".
 
-## Memperbarui dari versi 1.0
-Jalankan ulang seluruh `supabase/schema.sql` (aman; kolom zona lama diganti daftar zona, jadi atur ulang zonanya), lalu build dan instal APK baru. Tanda tangan sama, jadi instal biasa menimpa yang lama.
+## 5. Kunci permanen HP anak (Device Owner lewat QR)
+Agar aplikasi tidak bisa dihentikan paksa, dicopot, atau di-reset dari Pengaturan. Hanya bisa dipasang saat setup awal HP (setelah reset pabrik), Android 9+.
+1. Unggah APK ke alamat https yang bisa diunduh tanpa login (mis. signed URL Supabase Storage; sebaiknya tautan sementara, lalu hapus).
+2. HP orang tua: tombol **Kunci permanen HP anak** > isi alamat APK dan Wi-Fi > **Buat QR**.
+3. HP anak (baru / sudah di-reset): di layar pertama setup ketuk layar 6 kali, lalu pindai QR.
+4. Selesai setup, pasang akun Google, buka Jaga Keluarga > Ini HP Anak > scan/kode seperti biasa.
+5. Melepas: **Hapus perangkat ini** di aplikasi orang tua. HP anak melepas semua perlindungan sendiri (butuh internet).
+Pemeriksaan: SHA-256 sertifikat `signing.keystore` = `AA:B0:2F:6B:3D:B6:0D:03:D6:40:40:2D:5B:99:94:DE:08:45:0E:0A:0C:C3:5F:F0:2C:93:ED:5B:68:D8:12:03`.
+
+## Memperbarui ke 1.5 dari 1.4
+Skema SQL tidak berubah. Pasang SMTP kustom dan ubah template email (bagian 1 langkah 3 dan 4), nyalakan Confirm email, lalu build dan instal APK 1.5. Akun yang sudah ada tetap bisa masuk.
+
+## Memperbarui dari versi 1.0 / 1.1 / 1.2 / 1.3
+1. **Dari 1.3**: di Supabase buka **Authentication > Hooks > Customize Access Token (JWT) Claims** dan **matikan** hook `custom_access_token_hook`. Fungsi itu jangan dihapus selagi hook masih aktif, kalau tidak login akan gagal.
+2. Jalankan ulang seluruh `supabase/schema.sql` (aman diulang). Skema 1.4 menghapus kolom kunci per anak dan menambah fungsi `watch_device`; keluarga dan data lama tetap. Kolom zona lama (1.0) diganti daftar zona, jadi atur ulang zonanya.
+3. (Opsional) setelah hook dimatikan, hapus fungsinya: `drop function if exists public.custom_access_token_hook(jsonb);`
+4. Build dan instal APK 1.5 di **semua** HP. Tanda tangan sama, jadi instal biasa menimpa yang lama. APK 1.3 tidak kompatibel dengan skema ini, jadi perbarui orang tua dan anak bersamaan.
+5. Setelah semua HP diperbarui, EMQX, secret `MQTT_HOST` dan `MQTT_PORT` di GitHub tidak dipakai lagi dan boleh dihapus.
 
 ## Batasan
+- Tanpa push/broker, HP anak baru tahu orang tua sedang melihat pada laporan berikutnya (sampai ~20 detik setelah layar dibuka). Setelah itu pembaruan tiap ~5 detik. Lokasi di peta tertinggal sekitar 5 sampai 9 detik dari posisi sebenarnya.
+- Selama layar anak dibuka, HP anak dan HP orang tua memakai lebih banyak data dan baterai.
 - Peringatan "HP tidak aktif" hanya muncul bila HP orang tua menyala, online, dan aplikasinya berjalan.
 - Kunci memakai kunci layar Android ditambah layar penutup. Anak yang paham pengaturan masih bisa mengakalinya
   (paksa berhenti, mematikan admin, safe mode). Admin dimatikan akan memicu peringatan; paksa berhenti hanya terlihat sebagai "Offline".
 - Selama layar penutup tampil, tombol telepon memberi jeda 45 detik; penutup juga disembunyikan saat ada panggilan.
 - Layanan menahan CPU agar responsif, jadi baterai HP anak lebih boros.
 - Peringatan ke orang tua diperiksa tiap ~30 detik (bukan push FCM) dan bisa tertunda saat HP orang tua tidur.
+- Admin Supabase bisa membaca data semua keluarga di project-nya; beri tahu pengguna lain bila Anda menyediakan layanan ini untuk mereka.
 - Data internet harus aktif; perintah menunggu sampai HP anak online.
 - `signing.keystore` adalah kunci tanda tangan agar APK baru bisa menimpa yang lama. Karena itu repo harus Private.
 - Pakai hanya untuk anak di bawah pengasuhan Anda, dengan sepengetahuannya.

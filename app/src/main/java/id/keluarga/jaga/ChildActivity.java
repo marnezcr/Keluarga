@@ -8,33 +8,43 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.os.Process;
 import android.provider.Settings;
-import android.text.InputType;
+import android.view.Gravity;
 import android.widget.CheckBox;
-import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import org.json.JSONObject;
 
-/** Persetujuan, pemasangan, izin, dan tombol SOS di HP anak. */
+/** Persetujuan, pemasangan (QR + kode), izin, dan tombol SOS di HP anak. */
 public class ChildActivity extends Activity {
     private boolean formShown;
+    private CheckBox consentBox;
+    private LinearLayout pairBox;
+    /** Naik setiap kali pemeriksaan kode dibatalkan atau dimulai ulang. */
+    private volatile int pollGen;
 
     @Override protected void onCreate(Bundle b) { super.onCreate(b); }
 
     @Override protected void onResume() {
         super.onResume();
-        if (Store.get(this, "device").isEmpty()) consent(); else home();
+        if (!Store.get(this, "device").isEmpty()) { pollGen++; home(); return; }
+        if (!formShown) consent();
+        else if (consentBox != null && consentBox.isChecked()) beginPairing();
     }
+
+    @Override protected void onPause() { super.onPause(); pollGen++; }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) { onResume(); }
 
     private void consent() {
-        if (formShown) return; // jangan hapus isian saat kembali ke layar
         formShown = true;
         LinearLayout l = Ui.column(this);
         Ui.text(l, "Pemasangan HP Anak", 24);
@@ -43,24 +53,92 @@ public class ChildActivity extends Activity {
                 + "• melihat baterai dan lama pemakaian aplikasi\n\n"
                 + "Aplikasi ini TIDAK membaca chat, SMS, foto, mikrofon, atau kamera. "
                 + "Selama aktif, selalu ada notifikasi di HP.", 15);
-        CheckBox ok = new CheckBox(this);
-        ok.setText("Saya sudah membaca dan HP ini dipantau dengan sepengetahuan saya");
-        Ui.add(l, ok);
-        EditText name = Ui.input(l, "Nama anak", InputType.TYPE_CLASS_TEXT);
-        EditText code = Ui.input(l, "Kode dari HP orang tua", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        Ui.button(l, "Hubungkan", () -> {
-            if (!ok.isChecked()) { Ui.toast(this, "Centang persetujuan dahulu"); return; }
-            String n = name.getText().toString(), k = code.getText().toString().trim();
-            Ui.run(this, () -> {
-                if (Store.get(this, "access").isEmpty()) Api.signInAnonymous(this);
-                JSONObject d = (JSONObject) Api.rpc(this, "pair_device", Api.args("p_code", k, "p_name", n));
-                Store.put(this, "secret", d.getString("secret"));
-                Store.put(this, "device", d.getString("id"));
-                Store.put(this, "role", "child");
-                runOnUiThread(this::home);
-            });
+        consentBox = new CheckBox(this);
+        consentBox.setText("Saya sudah membaca dan HP ini dipantau dengan sepengetahuan saya");
+        Ui.add(l, consentBox);
+        Ui.text(l, "Centang di atas, lalu QR dan kode pemasangan akan muncul.", 14);
+        pairBox = new LinearLayout(this);
+        pairBox.setOrientation(LinearLayout.VERTICAL);
+        Ui.add(l, pairBox);
+        consentBox.setOnCheckedChangeListener((v, on) -> {
+            if (on) beginPairing();
+            else { pollGen++; pairBox.removeAllViews(); }
         });
         Ui.page(this, l);
+    }
+
+    /** Minta kode baru ke server, tampilkan QR + kode, lalu tunggu orang tua memindai. */
+    private void beginPairing() {
+        if (pairBox == null) return;
+        final int gen = ++pollGen;
+        pairBox.removeAllViews();
+        TextView st = Ui.text(pairBox, "Menyiapkan kode…", 16);
+        new Thread(() -> {
+            try {
+                String code = newCode();
+                Bitmap bmp = Qr.make("JAGA:" + code, 640);
+                if (gen != pollGen) return;
+                runOnUiThread(() -> { if (gen == pollGen) showCode(code, bmp); });
+                poll(code, gen);
+            } catch (Exception e) {
+                if (gen != pollGen) return;
+                runOnUiThread(() -> {
+                    pairBox.removeAllViews();
+                    Ui.text(pairBox, "Gagal menyiapkan kode: " + e.getMessage(), 15);
+                    Ui.button(pairBox, "Coba lagi", this::beginPairing);
+                });
+            }
+        }).start();
+    }
+
+    /** Pakai sesi anonim yang ada; bila gagal (sesi lama/rusak), buat sesi baru lalu coba sekali lagi. */
+    private String newCode() throws Exception {
+        try {
+            if (Store.get(this, "access").isEmpty()) Api.signInAnonymous(this);
+            return String.valueOf(Api.rpc(this, "child_start_pair", null));
+        } catch (Exception first) {
+            Store.put(this, "access", "");
+            Store.put(this, "refresh", "");
+            Api.signInAnonymous(this);
+            return String.valueOf(Api.rpc(this, "child_start_pair", null));
+        }
+    }
+
+    private void showCode(String code, Bitmap bmp) {
+        pairBox.removeAllViews();
+        Ui.text(pairBox, "Di HP orang tua: Tambah anak, lalu scan QR ini atau ketik kodenya.", 16);
+        ImageView iv = new ImageView(this);
+        iv.setImageBitmap(bmp);
+        iv.setAdjustViewBounds(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 260), Ui.dp(this, 260));
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        pairBox.addView(iv, lp);
+        TextView t = Ui.text(pairBox, code.substring(0, 4) + " " + code.substring(4), 34);
+        t.setGravity(Gravity.CENTER);
+        t.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        Ui.text(pairBox, "Menunggu orang tua… Kode berlaku 10 menit dan diperbarui otomatis.", 14);
+    }
+
+    /** Dijalankan di thread terpisah: tanya server tiap 2 detik sampai kode dipakai. */
+    private void poll(String code, int gen) {
+        while (gen == pollGen) {
+            try {
+                JSONObject s = (JSONObject) Api.rpc(this, "child_pair_status", Api.args("p_code", code));
+                String state = s.optString("state");
+                if (state.equals("done")) {
+                    // simpan walau layar sedang ditutup: perangkat sudah terdaftar di server
+                    Store.put(this, "device", s.getString("id"));
+                    Store.put(this, "role", "child");
+                    if (gen == pollGen) runOnUiThread(this::home);
+                    return;
+                }
+                if (state.equals("expired") || state.equals("none")) {
+                    if (gen == pollGen) runOnUiThread(this::beginPairing);
+                    return;
+                }
+            } catch (Exception ignored) { /* jaringan putus sebentar: coba lagi */ }
+            try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+        }
     }
 
     private boolean has(String perm) { return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED; }

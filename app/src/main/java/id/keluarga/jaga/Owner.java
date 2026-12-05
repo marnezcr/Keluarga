@@ -1,0 +1,50 @@
+package id.keluarga.jaga;
+
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.os.Build;
+import android.os.UserManager;
+import java.util.Collections;
+
+/** Perlindungan tambahan bila aplikasi dipasang sebagai Device Owner (lewat QR saat setup HP). */
+final class Owner {
+    private static final String[] BLOCKED = {UserManager.DISALLOW_SAFE_BOOT, UserManager.DISALLOW_FACTORY_RESET};
+
+    static boolean isOwner(Context c) {
+        return c.getSystemService(DevicePolicyManager.class).isDeviceOwnerApp(c.getPackageName());
+    }
+
+    /** Aman dipanggil berulang; tidak melakukan apa pun bila bukan Device Owner. */
+    static void harden(Context c) {
+        DevicePolicyManager d = c.getSystemService(DevicePolicyManager.class);
+        String pkg = c.getPackageName();
+        if (!d.isDeviceOwnerApp(pkg)) return;
+        ComponentName a = new ComponentName(c, AdminReceiver.class);
+        try { d.setUninstallBlocked(a, pkg, true); } catch (Exception ignored) { }
+        if (Build.VERSION.SDK_INT >= 30) {
+            // memblokir "Paksa berhenti" dan "Hapus data" untuk aplikasi ini
+            try { d.setUserControlDisabledPackages(a, Collections.singletonList(pkg)); } catch (Exception ignored) { }
+        }
+        for (String r : BLOCKED) {
+            try { d.addUserRestriction(a, r); } catch (Exception ignored) { }
+        }
+    }
+
+    /** Lepas semua perlindungan dan status Device Owner (dipanggil saat orang tua menghapus perangkat). */
+    @SuppressWarnings("deprecation")
+    static void release(Context c) {
+        DevicePolicyManager d = c.getSystemService(DevicePolicyManager.class);
+        String pkg = c.getPackageName();
+        if (!d.isDeviceOwnerApp(pkg)) return;
+        ComponentName a = new ComponentName(c, AdminReceiver.class);
+        try { d.setUninstallBlocked(a, pkg, false); } catch (Exception ignored) { }
+        if (Build.VERSION.SDK_INT >= 30) {
+            try { d.setUserControlDisabledPackages(a, Collections.emptyList()); } catch (Exception ignored) { }
+        }
+        for (String r : BLOCKED) {
+            try { d.clearUserRestriction(a, r); } catch (Exception ignored) { }
+        }
+        try { d.clearDeviceOwnerApp(pkg); } catch (Exception ignored) { }
+    }
+}

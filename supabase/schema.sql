@@ -8,7 +8,6 @@ create table if not exists public.devices (
   parent_id uuid not null references auth.users(id) on delete cascade,
   child_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
-  secret text not null,
   locked boolean not null default false,
   sleep_start text not null default '',
   sleep_end text not null default '',
@@ -30,6 +29,7 @@ create table if not exists public.devices (
 
 alter table public.devices add column if not exists zones jsonb not null default '[]';
 alter table public.devices add column if not exists bonus_until timestamptz;
+alter table public.devices add column if not exists watch_until timestamptz;   -- v1.4: orang tua sedang melihat sampai waktu ini
 alter table public.devices drop column if exists zone_lat;
 alter table public.devices drop column if exists zone_lon;
 alter table public.devices drop column if exists zone_radius;
@@ -121,11 +121,10 @@ begin
     where code = upper(trim(p_code)) and expires_at > now() and parent_id <> auth.uid()
     returning parent_id into par;
   if par is null then raise exception 'kode salah atau kedaluwarsa'; end if;
-  insert into devices(parent_id, child_id, name, secret)
-  values (par, auth.uid(), left(coalesce(nullif(trim(p_name), ''), 'Anak'), 40),
-          replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''))
+  insert into devices(parent_id, child_id, name)
+  values (par, auth.uid(), left(coalesce(nullif(trim(p_name), ''), 'Anak'), 40))
   returning * into d;
-  return json_build_object('id', d.id, 'secret', d.secret);
+  return json_build_object('id', d.id);
 end $$;
 
 -- ===== baca =====
@@ -273,6 +272,319 @@ begin
   delete from alerts where device_id = p_id and at < now() - interval '30 days';
 end $$;
 
+-- ===== pairing v2: HP anak menampilkan QR + kode, orang tua memindai / mengetik =====
+create table if not exists public.child_pairs (
+  code text primary key,
+  child_id uuid not null references auth.users(id) on delete cascade,
+  expires_at timestamptz not null,
+  device_id uuid
+);
+alter table public.child_pairs enable row level security;
+revoke all on public.child_pairs from anon, authenticated;
+
+-- HP anak (akun anonim) meminta kode 8 karakter, berlaku 10 menit
+create or replace function public.child_start_pair() returns text
+language plpgsql security definer set search_path = public as $$
+declare
+  c text; i int; b bytea;
+  alpha text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  pos int[] := array[0,1,2,3,4,5,9,10];
+begin
+  if auth.uid() is null or not coalesce((auth.jwt()->>'is_anonymous')::boolean, false) then
+    raise exception 'hanya HP anak';
+  end if;
+  delete from child_pairs where child_id = auth.uid() or expires_at < now() - interval '1 hour';
+  loop
+    b := decode(replace(gen_random_uuid()::text, '-', ''), 'hex');
+    c := '';
+    for i in 1..8 loop
+      c := c || substr(alpha, (get_byte(b, pos[i]) % length(alpha)) + 1, 1);
+    end loop;
+    begin
+      insert into child_pairs(code, child_id, expires_at) values (c, auth.uid(), now() + interval '10 minutes');
+      exit;
+    exception when unique_violation then null;
+    end;
+  end loop;
+  return c;
+end $$;
+
+-- HP anak memeriksa apakah kodenya sudah dipakai orang tua
+create or replace function public.child_pair_status(p_code text) returns json
+language plpgsql security definer set search_path = public as $$
+declare r child_pairs;
+begin
+  select * into r from child_pairs where code = upper(trim(p_code)) and child_id = auth.uid();
+  if r.code is null then return json_build_object('state', 'none'); end if;
+  if r.device_id is not null then
+    return json_build_object('state', 'done', 'id', r.device_id);
+  end if;
+  if r.expires_at < now() then return json_build_object('state', 'expired'); end if;
+  return json_build_object('state', 'waiting');
+end $$;
+
+-- HP orang tua memindai / mengetik kode milik anak
+create or replace function public.claim_child(p_code text, p_name text) returns json
+language plpgsql security definer set search_path = public as $$
+declare r child_pairs; d devices;
+begin
+  if auth.uid() is null or coalesce((auth.jwt()->>'is_anonymous')::boolean, false) then
+    raise exception 'hanya akun orang tua';
+  end if;
+  select * into r from child_pairs
+    where code = upper(trim(p_code)) and device_id is null and expires_at > now() for update;
+  if r.code is null or r.child_id = auth.uid() then raise exception 'kode salah atau kedaluwarsa'; end if;
+  insert into devices(parent_id, child_id, name)
+  values (auth.uid(), r.child_id, left(coalesce(nullif(trim(p_name), ''), 'Anak'), 40))
+  returning * into d;
+  update child_pairs set device_id = d.id where code = r.code;
+  return json_build_object('id', d.id, 'name', d.name);
+end $$;
+
+-- ===== v1.3: keluarga (banyak orang tua) =====
+create table if not exists public.families (
+  id uuid primary key default gen_random_uuid(),
+  created_by uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.family_members (
+  user_id uuid primary key references auth.users(id) on delete cascade,   -- satu akun hanya di satu keluarga
+  family_id uuid not null references public.families(id) on delete cascade,
+  role text not null default 'parent',
+  joined_at timestamptz not null default now()
+);
+create table if not exists public.family_invites (
+  code text primary key,
+  family_id uuid not null references public.families(id) on delete cascade,
+  created_by uuid not null references auth.users(id) on delete cascade,
+  expires_at timestamptz not null
+);
+alter table public.families        enable row level security;
+alter table public.family_members  enable row level security;
+alter table public.family_invites  enable row level security;
+revoke all on public.families, public.family_members, public.family_invites from anon, authenticated;
+
+alter table public.devices add column if not exists family_id uuid references public.families(id) on delete cascade;
+
+-- pindahkan data lama: tiap orang tua lama menjadi satu keluarga
+do $$
+declare p record; f uuid;
+begin
+  for p in select distinct parent_id from public.devices where family_id is null loop
+    select family_id into f from public.family_members where user_id = p.parent_id;
+    if f is null then
+      insert into public.families(created_by) values (p.parent_id) returning id into f;
+      insert into public.family_members(family_id, user_id, role) values (f, p.parent_id, 'owner');
+    end if;
+    update public.devices set family_id = f where parent_id = p.parent_id and family_id is null;
+  end loop;
+end $$;
+
+drop function if exists public.create_pair_code();
+drop function if exists public.pair_device(text, text);
+
+-- keluarga milik pemanggil; dibuat otomatis bila belum punya
+create or replace function public._my_family() returns uuid
+language plpgsql security definer set search_path = public as $$
+declare f uuid;
+begin
+  if auth.uid() is null or coalesce((auth.jwt()->>'is_anonymous')::boolean, false) then
+    raise exception 'hanya akun orang tua';
+  end if;
+  select family_id into f from family_members where user_id = auth.uid();
+  if f is null then
+    insert into families(created_by) values (auth.uid()) returning id into f;
+    insert into family_members(family_id, user_id, role) values (f, auth.uid(), 'owner');
+  end if;
+  return f;
+end $$;
+
+create or replace function public._gen_code() returns text
+language plpgsql security definer set search_path = public as $$
+declare
+  c text := ''; i int; b bytea;
+  alpha text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  pos int[] := array[0,1,2,3,4,5,9,10];
+begin
+  b := decode(replace(gen_random_uuid()::text, '-', ''), 'hex');
+  for i in 1..8 loop
+    c := c || substr(alpha, (get_byte(b, pos[i]) % length(alpha)) + 1, 1);
+  end loop;
+  return c;
+end $$;
+
+-- semua anggota keluarga boleh mengelola anak di keluarganya
+create or replace function public._is_parent(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (select 1 from devices d join family_members m
+                   on m.family_id = d.family_id and m.user_id = auth.uid()
+                 where d.id = p_id) then
+    raise exception 'akses ditolak';
+  end if;
+end $$;
+
+create or replace function public.list_devices() returns json
+language sql security definer set search_path = public as $$
+  select coalesce(json_agg(d order by d.created_at), '[]'::json) from devices d
+  where d.family_id in (select family_id from family_members where user_id = auth.uid());
+$$;
+
+create or replace function public.get_device(p_id uuid) returns json
+language sql security definer set search_path = public as $$
+  select (select ((to_jsonb(d) - 'watch_until') || jsonb_build_object(
+            'bonus_left', greatest(0, coalesce(extract(epoch from d.bonus_until - now()), 0))::int,
+            'watching', coalesce(d.watch_until > now(), false)))::json
+          from devices d where d.id = p_id and (d.child_id = auth.uid()
+            or d.family_id in (select family_id from family_members where user_id = auth.uid())));
+$$;
+
+create or replace function public.get_alerts(p_after bigint) returns json
+language sql security definer set search_path = public as $$
+  select coalesce(json_agg(x order by x.id), '[]'::json) from (
+    select a.id, a.kind, a.body, a.at, d.name from alerts a join devices d on d.id = a.device_id
+    where d.family_id in (select family_id from family_members where user_id = auth.uid())
+      and a.id > p_after order by a.id desc limit 30) x;
+$$;
+
+create or replace function public.get_requests() returns json
+language sql security definer set search_path = public as $$
+  select coalesce(json_agg(x order by x.id), '[]'::json) from (
+    select r.id, d.name, r.at from time_requests r join devices d on d.id = r.device_id
+    where d.family_id in (select family_id from family_members where user_id = auth.uid())
+      and r.status = 'pending' and r.at > now() - interval '1 hour') x;
+$$;
+
+create or replace function public.answer_time(p_req bigint, p_minutes int) returns void
+language plpgsql security definer set search_path = public as $$
+declare dev uuid; m int := least(greatest(p_minutes, 0), 240);
+begin
+  select r.device_id into dev from time_requests r join devices d on d.id = r.device_id
+    where r.id = p_req and r.status = 'pending'
+      and d.family_id in (select family_id from family_members where user_id = auth.uid());
+  if dev is null then raise exception 'permintaan tidak ditemukan'; end if;
+  update time_requests set status = case when m > 0 then 'approved' else 'denied' end where id = p_req;
+  if m > 0 then
+    update devices set bonus_until = now() + make_interval(mins => m) where id = dev;
+    insert into commands(device_id, type, body) values (dev, 'message', 'Orang tua memberi tambahan ' || m || ' menit');
+  else
+    insert into commands(device_id, type, body) values (dev, 'message', 'Permintaan tambahan waktu belum disetujui');
+  end if;
+end $$;
+
+-- HP anak: status kode
+create or replace function public.child_pair_status(p_code text) returns json
+language plpgsql security definer set search_path = public as $$
+declare r child_pairs;
+begin
+  select * into r from child_pairs where code = upper(trim(p_code)) and child_id = auth.uid();
+  if r.code is null then return json_build_object('state', 'none'); end if;
+  if r.device_id is not null then
+    return json_build_object('state', 'done', 'id', r.device_id);
+  end if;
+  if r.expires_at < now() then return json_build_object('state', 'expired'); end if;
+  return json_build_object('state', 'waiting');
+end $$;
+
+-- orang tua memindai / mengetik kode anak: anak masuk ke keluarga pemanggil
+create or replace function public.claim_child(p_code text, p_name text) returns json
+language plpgsql security definer set search_path = public as $$
+declare r child_pairs; d devices; fam uuid;
+begin
+  fam := _my_family();
+  select * into r from child_pairs
+    where code = upper(trim(p_code)) and device_id is null and expires_at > now() for update;
+  if r.code is null or r.child_id = auth.uid() then raise exception 'kode salah atau kedaluwarsa'; end if;
+  insert into devices(parent_id, family_id, child_id, name)
+  values (auth.uid(), fam, r.child_id, left(coalesce(nullif(trim(p_name), ''), 'Anak'), 40))
+  returning * into d;
+  update child_pairs set device_id = d.id where code = r.code;
+  return json_build_object('id', d.id, 'name', d.name, 'family_id', fam);
+end $$;
+
+-- ===== undang orang tua lain =====
+create or replace function public.create_family_invite() returns text
+language plpgsql security definer set search_path = public as $$
+declare fam uuid; c text;
+begin
+  fam := _my_family();
+  delete from family_invites where created_by = auth.uid() or expires_at < now();
+  loop
+    c := _gen_code();
+    begin
+      insert into family_invites(code, family_id, created_by, expires_at)
+      values (c, fam, auth.uid(), now() + interval '10 minutes');
+      exit;
+    exception when unique_violation then null;
+    end;
+  end loop;
+  return c;
+end $$;
+
+-- bergabung ke keluarga lain; anak milik keluarga lama pemanggil ikut pindah
+create or replace function public.join_family(p_code text) returns json
+language plpgsql security definer set search_path = public as $$
+declare inv family_invites; old uuid;
+begin
+  if auth.uid() is null or coalesce((auth.jwt()->>'is_anonymous')::boolean, false) then
+    raise exception 'hanya akun orang tua';
+  end if;
+  select * into inv from family_invites where code = upper(trim(p_code)) and expires_at > now() for update;
+  if inv.code is null then raise exception 'kode salah atau kedaluwarsa'; end if;
+  select family_id into old from family_members where user_id = auth.uid();
+  if old = inv.family_id then raise exception 'Anda sudah berada di keluarga ini'; end if;
+  if old is not null then
+    update devices set family_id = inv.family_id where family_id = old;
+    delete from family_members where user_id = auth.uid();
+    if not exists (select 1 from family_members where family_id = old) then
+      delete from families where id = old;
+    end if;
+  end if;
+  insert into family_members(family_id, user_id, role) values (inv.family_id, auth.uid(), 'parent');
+  delete from family_invites where code = inv.code;
+  return json_build_object('family_id', inv.family_id);
+end $$;
+
+create or replace function public.family_info() returns json
+language plpgsql security definer set search_path = public as $$
+declare fam uuid;
+begin
+  fam := _my_family();
+  return json_build_object('id', fam, 'members', (
+    select coalesce(json_agg(json_build_object('email', u.email, 'me', u.id = auth.uid()) order by m.joined_at), '[]'::json)
+    from family_members m join auth.users u on u.id = m.user_id where m.family_id = fam));
+end $$;
+
+-- keluar dari keluarga (tidak bisa bila satu-satunya anggota)
+create or replace function public.leave_family() returns void
+language plpgsql security definer set search_path = public as $$
+declare fam uuid;
+begin
+  fam := _my_family();
+  if (select count(*) from family_members where family_id = fam) < 2 then
+    raise exception 'Anda satu-satunya anggota keluarga';
+  end if;
+  delete from family_members where user_id = auth.uid();
+end $$;
+
+-- ===== v1.4: hanya Supabase (tanpa MQTT/EMQX, hook token, dan kunci per anak) =====
+-- Upgrade dari 1.3: MATIKAN dulu hook di Dashboard > Authentication > Hooks > Customize Access Token (JWT) Claims,
+-- baru (opsional) hapus fungsinya dengan baris di bawah. Jangan dihapus selagi hook masih aktif, nanti login gagal.
+-- drop function if exists public.custom_access_token_hook(jsonb);
+alter table public.devices     drop column if exists secret;
+alter table public.child_pairs drop column if exists secret;
+
+-- Orang tua membuka layar anak: panggil tiap 3-5 detik. Menandai "sedang dilihat" selama 20 detik
+-- (HP anak membaca penanda ini dari get_device lalu melapor tiap ~5 detik) dan mengembalikan data terbaru.
+create or replace function public.watch_device(p_id uuid) returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _is_parent(p_id);
+  update devices set watch_until = now() + interval '20 seconds'
+    where id = p_id and (watch_until is null or watch_until < now() + interval '12 seconds');
+  return get_device(p_id);
+end $$;
+
 -- hanya pengguna yang sudah masuk yang boleh memanggil
 do $$
 declare f record;
@@ -280,7 +592,9 @@ begin
   for f in select p.oid::regprocedure as sig, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('_is_parent','_is_child','create_pair_code','pair_device',
       'list_devices','get_device','get_history','get_alerts','set_lock','send_command','set_rules',
-      'remove_device','report_state','fetch_commands','add_alert','get_requests','answer_time','request_time')
+      'remove_device','watch_device','report_state','fetch_commands','add_alert','get_requests','answer_time','request_time',
+      'child_start_pair','child_pair_status','claim_child',
+      'create_family_invite','join_family','family_info','leave_family','_my_family','_gen_code')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname not like '\_%' then execute format('grant execute on function %s to authenticated', f.sig); end if;

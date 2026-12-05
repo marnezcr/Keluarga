@@ -46,10 +46,48 @@ public class MainActivity extends Activity {
     private void auth(EditText email, EditText pass, boolean signUp) {
         String e = email.getText().toString().trim(), p = pass.getText().toString();
         if (e.isEmpty() || p.length() < 8) { Ui.toast(this, "Isi email dan kata sandi minimal 8 karakter"); return; }
-        Ui.run(this, () -> {
-            if (signUp) Api.signUp(this, e, p); else Api.signIn(this, e, p);
-            Store.put(this, "role", "parent");
-            runOnUiThread(() -> go(ParentActivity.class));
+        Ui.IO.execute(() -> {
+            try {
+                if (signUp) {
+                    if (Api.signUp(this, e, p)) { runOnUiThread(() -> verify(e, false)); return; }
+                } else {
+                    Api.signIn(this, e, p);
+                }
+                Store.put(this, "role", "parent");
+                runOnUiThread(() -> go(ParentActivity.class));
+            } catch (Api.HttpError ex) {
+                // akun sudah dibuat tetapi belum diaktifkan: kirim kode baru lalu minta kodenya
+                if (!signUp && String.valueOf(ex.getMessage()).toLowerCase(java.util.Locale.ROOT).contains("not confirmed")) {
+                    try { Api.resendSignup(e); } catch (Exception ignored) { }
+                    runOnUiThread(() -> verify(e, true));
+                } else Ui.toast(this, "Gagal: " + ex.getMessage());
+            } catch (Exception ex) {
+                Ui.toast(this, "Gagal: " + ex.getMessage());
+            }
         });
+    }
+
+    /** Layar memasukkan kode aktivasi yang dikirim ke email. */
+    private void verify(String email, boolean resent) {
+        LinearLayout l = Ui.column(this);
+        Ui.text(l, "Aktivasi akun", 24);
+        Ui.text(l, "Kode aktivasi dikirim ke " + email + ". Cek juga folder spam. Kode berlaku 1 jam.", 16);
+        EditText code = Ui.input(l, "Kode dari email", InputType.TYPE_CLASS_NUMBER);
+        Ui.button(l, "Aktifkan", () -> {
+            String c = code.getText().toString().replaceAll("[^0-9]", "");
+            if (c.length() < 6) { Ui.toast(this, "Masukkan kode angka dari email"); return; }
+            Ui.run(this, () -> {
+                Api.verifySignup(this, email, c);
+                Store.put(this, "role", "parent");
+                runOnUiThread(() -> go(ParentActivity.class));
+            });
+        });
+        Ui.button(l, "Kirim ulang kode", () -> Ui.run(this, () -> {
+            Api.resendSignup(email);
+            Ui.toast(this, "Kode baru dikirim");
+        }));
+        Ui.text(l, "Tidak ada email? Bila alamat ini sudah pernah terdaftar dan aktif, kembali lalu pilih Masuk.", 13);
+        Ui.button(l, "Kembali", this::login);
+        Ui.page(this, l);
     }
 }

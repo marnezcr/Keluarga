@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Layanan di HP anak. Selalu menampilkan notifikasi. */
 public class ChildService extends Service implements LocationListener {
@@ -40,12 +41,13 @@ public class ChildService extends Service implements LocationListener {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private LocationManager lm;
     private LockOverlay overlay;
-    private Live live;
     private volatile Location last;
     private volatile boolean stopped;
     private boolean started, fast;
-    private long liveUntil, lastSync;
-    private int ticks;
+    /** Selama orang tua melihat layar anak: lapor tiap ~5 detik, GPS lebih rapat. */
+    private long liveUntil;
+    private long lastUsage;
+    private final AtomicBoolean syncing = new AtomicBoolean();
     private Ringtone ringtone;
     private PowerManager.WakeLock wake;
 
@@ -55,6 +57,7 @@ public class ChildService extends Service implements LocationListener {
             startForeground(2, Ui.notification(this, "Status", "HP ini dipantau orang tua",
                     "Lokasi dan kontrol orang tua aktif", false, ChildActivity.class));
         } catch (Exception e) { stopSelf(); return START_NOT_STICKY; }
+        Owner.harden(this); // no-op bila bukan Device Owner
         if (!started) {
             started = true;
             // agar perintah tetap diterima saat layar mati
@@ -62,8 +65,6 @@ public class ChildService extends Service implements LocationListener {
             wake.acquire();
             lm = getSystemService(LocationManager.class);
             overlay = new LockOverlay(this);
-            live = new Live(Store.get(this, "device"), Store.get(this, "secret"), true,
-                    text -> h.post(() -> onNudge(text)));
             listen(false);
             h.post(tick);
             h.post(guard);
@@ -85,39 +86,30 @@ public class ChildService extends Service implements LocationListener {
         // abaikan fix yang jauh lebih kasar bila fix sebelumnya masih baru
         if (last != null && l.getAccuracy() > last.getAccuracy() * 3
                 && l.getElapsedRealtimeNanos() - last.getElapsedRealtimeNanos() < 60_000_000_000L) return;
-        last = l;
-        try {
-            live.send(new JSONObject().put("lat", l.getLatitude()).put("lon", l.getLongitude())
-                    .put("acc", l.getAccuracy()).put("t", System.currentTimeMillis()
-                    - (SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos()) / 1_000_000L).toString());
-        } catch (Exception ignored) { }
+        last = l; // dikirim ke Supabase pada sync berikutnya
     }
 
     @Override public void onProviderEnabled(String p) { }
     @Override public void onProviderDisabled(String p) { }
     @Override public void onStatusChanged(String p, int s, Bundle b) { }
 
-    private void onNudge(String text) {
+    /** Orang tua sedang membuka layar anak: percepat pelaporan (~5 detik) sampai penanda hilang. */
+    private void watch() {
         if (stopped) return;
-        if (text.equals("live")) {
-            liveUntil = SystemClock.elapsedRealtime() + 45000;
-            if (!fast) listen(true);
-            if (last != null) onLocationChanged(last);
-        } else if (SystemClock.elapsedRealtime() - lastSync > 1000) {
-            sync();
-        } else {
-            h.postDelayed(this::sync, 1200);
-        }
+        long now = SystemClock.elapsedRealtime();
+        boolean was = now < liveUntil;
+        liveUntil = now + 30000;
+        if (!fast) listen(true);
+        if (!was) { h.removeCallbacks(tick); h.postDelayed(tick, 5000); }
     }
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (stopped) return;
-            if (fast && SystemClock.elapsedRealtime() > liveUntil) listen(false);
-            live.ensure();
+            long now = SystemClock.elapsedRealtime();
+            if (fast && now > liveUntil) listen(false);
             sync();
-            ticks++;
-            h.postDelayed(this, 20000);
+            h.postDelayed(this, now < liveUntil ? 5000 : 20000);
         }
     };
 
@@ -157,9 +149,8 @@ public class ChildService extends Service implements LocationListener {
     }
 
     private void sync() {
-        if (stopped) return;
-        lastSync = SystemClock.elapsedRealtime();
-        final boolean withUsage = ticks % 15 == 0;
+        if (stopped || !syncing.compareAndSet(false, true)) return; // jangan menumpuk bila jaringan lambat
+        final boolean withUsage = lastUsage == 0 || SystemClock.elapsedRealtime() - lastUsage > 300000;
         io.execute(() -> {
             try {
                 String id = Store.get(this, "device");
@@ -167,6 +158,7 @@ public class ChildService extends Service implements LocationListener {
                 Object o = Api.rpc(this, "get_device", Api.args("p_id", id));
                 if (o == JSONObject.NULL) { h.post(this::unpair); return; }
                 JSONObject d = (JSONObject) o;
+                if (d.optBoolean("watching")) h.post(this::watch);
                 Store.p(this).edit()
                         .putBoolean("locked", d.optBoolean("locked"))
                         .putString("sleep_start", d.optString("sleep_start"))
@@ -188,6 +180,7 @@ public class ChildService extends Service implements LocationListener {
                         "p_acc", l == null ? null : (double) l.getAccuracy(), "p_loc_age", age,
                         "p_battery", level, "p_charging", charging, "p_admin", adminActive(),
                         "p_overlay", Settings.canDrawOverlays(this), "p_usage", withUsage ? usage() : null));
+                if (withUsage) lastUsage = SystemClock.elapsedRealtime();
 
                 checkZones(id, d.optJSONArray("zones"), l);
                 boolean gps = lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
@@ -212,8 +205,8 @@ public class ChildService extends Service implements LocationListener {
                     JSONObject c = cmds.getJSONObject(i);
                     h.post(() -> execute(c.optString("type"), c.optString("body")));
                 }
-                live.send("{\"sync\":1}");
-            } catch (Exception ignored) { } // offline: dicoba lagi pada tick berikutnya
+            } catch (Exception ignored) { // offline: dicoba lagi pada tick berikutnya
+            } finally { syncing.set(false); }
         });
     }
 
@@ -297,8 +290,11 @@ public class ChildService extends Service implements LocationListener {
         if (stopped) return;
         stopped = true;
         Store.clear(this);
-        if (adminActive()) getSystemService(DevicePolicyManager.class)
-                .removeActiveAdmin(new ComponentName(this, AdminReceiver.class));
+        Owner.release(this); // lepas Device Owner lebih dulu bila ada
+        try {
+            if (adminActive()) getSystemService(DevicePolicyManager.class)
+                    .removeActiveAdmin(new ComponentName(this, AdminReceiver.class));
+        } catch (Exception ignored) { }
         Ui.notify(this, 3, "Pemantauan dihentikan", "Perangkat ini sudah dilepas oleh orang tua.", MainActivity.class);
         stopSelf();
     }
@@ -308,7 +304,6 @@ public class ChildService extends Service implements LocationListener {
         h.removeCallbacksAndMessages(null);
         if (lm != null) lm.removeUpdates(this);
         if (overlay != null) overlay.show(false, "");
-        if (live != null) live.close();
         if (wake != null && wake.isHeld()) wake.release();
         if (ringtone != null) ringtone.stop();
         io.shutdown();

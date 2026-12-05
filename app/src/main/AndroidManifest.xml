@@ -24,6 +24,7 @@
 
     <application android:label="Jaga Keluarga" android:icon="@drawable/ic_app" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.DarkActionBar">
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -33,6 +34,22 @@
         <activity android:name=".ParentActivity" />
         <activity android:name=".DeviceActivity" />
         <activity android:name=".ChildActivity" />
+        <activity android:name=".ProvisionActivity" />
+        <activity android:name=".FamilyActivity" />
+        <activity android:name=".ProvisionModeActivity" android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <intent-filter>
+                <action android:name="android.app.action.GET_PROVISIONING_MODE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".ProvisionDoneActivity" android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <intent-filter>
+                <action android:name="android.app.action.ADMIN_POLICY_COMPLIANCE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <service android:name=".ChildService" android:foregroundServiceType="location" android:exported="false" />
         <service android:name=".ParentService" android:foregroundServiceType="dataSync" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="true">
