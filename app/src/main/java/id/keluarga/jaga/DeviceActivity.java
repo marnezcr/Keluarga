@@ -32,7 +32,9 @@ public class DeviceActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private String id;
     private JSONObject dev;
+    private android.widget.Button permBtn;
     private long lastMediaAt;
+    private boolean mediaSeeded;
     private boolean mediaBusy;
     private WebView map;
     private TextView status, usage;
@@ -76,7 +78,8 @@ public class DeviceActivity extends Activity {
         Ui.button(l, "📷 Ambil foto (kamera belakang)", () -> command("photo", "back"));
         Ui.button(l, "🤳 Ambil foto (kamera depan)", () -> command("photo", "front"));
         Ui.button(l, "🎤 Rekam suara 15 detik", () -> command("audio", ""));
-        Ui.button(l, "✉️ Kirim pesan", this::message);
+        Ui.button(l, "✉️ Pesan / percakapan dengan anak", this::message);
+        permBtn = Ui.button(l, "🙈 Sembunyikan menu izin di HP anak", this::togglePerms);
         Ui.button(l, "🕘 Jejak 24 jam", this::history);
         Ui.button(l, "🗺️ Buka di Google Maps", () -> {
             if (Double.isNaN(lat)) return;
@@ -121,6 +124,8 @@ public class DeviceActivity extends Activity {
     private void show(JSONObject d) {
         if (isDestroyed()) return;
         dev = d;
+        if (permBtn != null) permBtn.setText(d.optBoolean("perms_hidden", false)
+                ? "👁️ Tampilkan menu izin di HP anak" : "🙈 Sembunyikan menu izin di HP anak");
         checkMedia(d);
         setTitle(d.optString("name"));
         if (!d.isNull("lat") && !d.isNull("loc_at")) {
@@ -201,6 +206,7 @@ public class DeviceActivity extends Activity {
         long at = d.isNull("last_media_at") ? 0 : parse(d.optString("last_media_at"));
         String path = d.optString("last_media_path");
         String kind = d.optString("last_media_kind");
+        if (!mediaSeeded) { mediaSeeded = true; lastMediaAt = at; return; } // media lama tidak diputar ulang saat layar dibuka
         if (at == 0 || at <= lastMediaAt || path.isEmpty()) return;
         lastMediaAt = at;
         mediaBusy = false;
@@ -217,7 +223,10 @@ public class DeviceActivity extends Activity {
     private void showMedia(String kind, byte[] data) {
         if ("photo".equals(kind)) {
             ImageView iv = new ImageView(this);
-            iv.setImageBitmap(BitmapFactory.decodeByteArray(data, 0, data.length));
+            android.graphics.Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
+            if (bmp == null) { Ui.toast(this, "Foto diterima tetapi tidak bisa dibaca"); return; }
+            iv.setImageBitmap(bmp);
+            iv.setAdjustViewBounds(true);
             new AlertDialog.Builder(this).setTitle("Foto dari HP anak").setView(iv)
                     .setPositiveButton("Tutup", null).show();
         } else if ("audio".equals(kind)) {
@@ -235,10 +244,20 @@ public class DeviceActivity extends Activity {
     }
 
     private void message() {
-        EditText e = new EditText(this);
-        new AlertDialog.Builder(this).setTitle("Pesan untuk anak").setView(e)
-                .setPositiveButton("Kirim", (d, w) -> command("message", e.getText().toString()))
-                .setNegativeButton("Batal", null).show();
+        ChatDialog.show(this, id, "Percakapan dengan anak", "Anda", "Anak", (text, ok) -> Ui.run(this, () -> {
+            Api.rpc(this, "send_command", Api.args("p_id", id, "p_type", "message", "p_body", text));
+            Chat.add(this, id, true, text);
+            ok.run();
+        }));
+    }
+
+    private void togglePerms() {
+        if (dev == null) return;
+        boolean hide = !dev.optBoolean("perms_hidden", false);
+        Ui.run(this, () -> {
+            Api.rpc(this, "set_perms_hidden", Api.args("p_id", id, "p_hidden", hide));
+            done(hide ? "Menu izin disembunyikan di HP anak" : "Menu izin akan tampil lagi di HP anak");
+        });
     }
 
     private void history() {

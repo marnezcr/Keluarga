@@ -144,7 +144,6 @@ final class Api {
             h.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY);
             h.setRequestProperty("Authorization", "Bearer " + token);
             h.setRequestProperty("Content-Type", contentType);
-            h.setRequestProperty("x-upsert", "true");
             try (OutputStream o = h.getOutputStream()) { o.write(data); }
             int code = h.getResponseCode();
             if (code >= 400) throw new HttpError(code, read(code < 400 ? h.getInputStream() : h.getErrorStream()));

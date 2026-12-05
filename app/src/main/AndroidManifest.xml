@@ -39,6 +39,11 @@
         <activity android:name=".ParentActivity" />
         <activity android:name=".DeviceActivity" />
         <activity android:name=".ChildActivity" />
+        <activity android:name=".FamilyChatActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".CaptureActivity" android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity=""
+            android:showWhenLocked="true" android:turnScreenOn="true" />
         <activity android:name=".ProvisionActivity" />
         <activity android:name=".FamilyActivity" />
         <activity android:name=".ProvisionModeActivity" android:exported="true"

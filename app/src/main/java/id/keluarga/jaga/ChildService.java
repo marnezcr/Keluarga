@@ -54,6 +54,7 @@ public class ChildService extends Service implements LocationListener {
     private long liveUntil;
     private long lastUsage;
     private final AtomicBoolean syncing = new AtomicBoolean();
+    private long lastChatPoll;
     private Ringtone ringtone;
     private PowerManager.WakeLock wake;
 
@@ -270,6 +271,11 @@ public class ChildService extends Service implements LocationListener {
                     JSONObject c = cmds.getJSONObject(i);
                     h.post(() -> execute(c.optString("type"), c.optString("body")));
                 }
+                long nowMs = System.currentTimeMillis();
+                if (nowMs - lastChatPoll > 15000) { // ruang keluarga: periksa pesan baru tiap ±15 detik
+                    lastChatPoll = nowMs;
+                    try { FamilyChat.pollAndNotify(this); } catch (Exception ignored) { }
+                }
             } catch (Exception ignored) { // offline: dicoba lagi pada tick berikutnya
             } finally { syncing.set(false); }
         });
@@ -329,15 +335,29 @@ public class ChildService extends Service implements LocationListener {
     private void execute(String type, String body) {
         if (stopped) return;
         if (type.equals("message")) {
+            Chat.add(this, "child", false, body);
             Ui.notify(this, (int) (System.currentTimeMillis() % 100000) + 10, "Pesan dari orang tua", body, ChildActivity.class);
             android.widget.Toast.makeText(this, "Orang tua: " + body, android.widget.Toast.LENGTH_LONG).show();
         } else if (type.equals("ring")) {
             ring();
-        } else if (type.equals("photo")) {
-            io.execute(() -> Capture.photo(this, Store.get(this, "device"), "front".equals(body)));
-        } else if (type.equals("audio")) {
-            io.execute(() -> Capture.audio(this, Store.get(this, "device")));
+        } else if (type.equals("photo") || type.equals("audio")) {
+            startCapture(type, "front".equals(body));
         }
+    }
+
+    /** Kamera/mikrofon hanya boleh dipakai saat aplikasi tampil di depan (Android 11+): buka CaptureActivity. */
+    private void startCapture(String kind, boolean front) {
+        final long t0 = System.currentTimeMillis();
+        try {
+            startActivity(new Intent(this, CaptureActivity.class).putExtra("kind", kind).putExtra("front", front)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION
+                            | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));
+        } catch (Exception ignored) { }
+        // Bila layar tidak terbuka dalam 4 detik (diblokir sistem), coba langsung; kegagalan dilaporkan ke orang tua
+        h.postDelayed(() -> {
+            if (CaptureActivity.openedAt >= t0) return;
+            io.execute(() -> Capture.run(getApplicationContext(), kind, front));
+        }, 4000);
     }
 
     private void ring() {

@@ -163,12 +163,60 @@ public class ChildActivity extends Activity {
         });
     }
 
+    private void askMessage() {
+        ChatDialog.show(this, "child", "Pesan dengan orang tua", "Saya", "Orang tua",
+                (text, ok) -> ChildActions.message(this, text, ok));
+    }
+
+    private void hidePerms() {
+        new android.app.AlertDialog.Builder(this).setTitle("Sembunyikan menu izin?")
+                .setMessage("Menu izin akan hilang dari layar ini. Hanya orang tua yang bisa menampilkannya lagi dari aplikasi mereka.")
+                .setPositiveButton("Simpan & sembunyikan", (d, w) -> Ui.IO.execute(() -> {
+                    try {
+                        Api.rpc(this, "set_perms_hidden", Api.args("p_id", Store.get(this, "device"), "p_hidden", true));
+                        Store.p(this).edit().putBoolean("perms_hidden", true).apply();
+                        runOnUiThread(this::home);
+                    } catch (Exception e) { Ui.toast(this, "Gagal, cek internet: " + e.getMessage()); }
+                }))
+                .setNegativeButton("Batal", null).show();
+    }
+
+    /** Samakan dengan pilihan orang tua (mereka bisa menampilkan/menyembunyikan menu dari HP mereka). */
+    private void syncPerms() {
+        Ui.IO.execute(() -> {
+            try {
+                Object o = Api.rpc(this, "get_device", Api.args("p_id", Store.get(this, "device")));
+                if (!(o instanceof org.json.JSONObject)) return;
+                boolean srv = ((org.json.JSONObject) o).optBoolean("perms_hidden", false);
+                if (srv != Store.p(this).getBoolean("perms_hidden", false)) {
+                    Store.p(this).edit().putBoolean("perms_hidden", srv).apply();
+                    runOnUiThread(() -> { if (!isDestroyed()) home(); });
+                }
+            } catch (Exception ignored) { }
+        });
+    }
+
     private void home() {
         LinearLayout l = Ui.column(this);
         Ui.text(l, "HP ini terhubung dengan orang tua", 22);
         Ui.button(l, "✅ Saya sudah sampai", () -> ChildActions.arrived(this));
         Ui.button(l, "⏰ Minta tambahan waktu", () -> ChildActions.requestTime(this));
+        Ui.button(l, "💬 Kirim pesan ke orang tua", this::askMessage);
+        Ui.button(l, "👨‍👩‍👧 Ruang keluarga (chat bersama)", () -> startActivity(new Intent(this, FamilyChatActivity.class)));
         Ui.button(l, "🆘 SOS — minta bantuan orang tua", () -> ChildActions.sos(this));
+        final boolean hidden = Store.p(this).getBoolean("perms_hidden", false);
+        if (hidden) {
+            Ui.text(l, "🔒 Menu izin disembunyikan. Orang tua dapat menampilkannya lagi dari aplikasi mereka.", 14);
+            Ui.text(l, "Untuk berhenti dipantau, minta orang tua menghapus perangkat ini dari aplikasinya.", 13);
+            Ui.page(this, l);
+            boolean fine0 = has(Manifest.permission.ACCESS_FINE_LOCATION);
+            if (fine0) {
+                try { startForegroundService(new Intent(this, ChildService.class)); }
+                catch (Exception e) { Ui.toast(this, "Layanan gagal dimulai: " + e.getMessage()); }
+            }
+            syncPerms();
+            return;
+        }
         Ui.text(l, "Aktifkan semua izin (urut dari atas):", 16);
 
         boolean fine = has(Manifest.permission.ACCESS_FINE_LOCATION);
@@ -206,8 +254,10 @@ public class ChildActivity extends Activity {
         step(l, guardOn(), "8. Penjaga Pengaturan (Aksesibilitas): mencegah Pengaturan HP dipakai untuk mencopot aplikasi ini",
                 () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
 
+        Ui.button(l, "💾 Simpan & sembunyikan menu izin", this::hidePerms);
         Ui.text(l, "Untuk berhenti dipantau, minta orang tua menghapus perangkat ini dari aplikasinya.", 13);
         Ui.page(this, l);
+        syncPerms();
 
         if (fine) {
             try { startForegroundService(new Intent(this, ChildService.class)); }

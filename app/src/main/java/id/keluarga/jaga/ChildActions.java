@@ -42,4 +42,23 @@ final class ChildActions {
             } catch (Exception e) { say(c, "SOS gagal, cek internet"); }
         });
     }
+
+    /** Pesan teks dari anak ke orang tua (tampil sebagai notifikasi di HP orang tua). */
+    static void message(Context c, String text, Runnable onSent) {
+        String t = text == null ? "" : text.trim();
+        if (t.isEmpty()) { say(c, "Tulis pesan dulu"); return; }
+        long now = System.currentTimeMillis();
+        if (now - Store.p(c).getLong("msg_at", 0) < 5000) { say(c, "Tunggu sebentar sebelum mengirim lagi"); return; }
+        if (t.length() > 150) t = t.substring(0, 150);
+        final String body = "💬 " + t;
+        Ui.IO.execute(() -> {
+            try {
+                Api.rpc(c, "add_alert", Api.args("p_id", Store.get(c, "device"), "p_kind", "child_msg", "p_body", body));
+                Store.p(c).edit().putLong("msg_at", now).apply();
+                Chat.add(c, "child", true, body.substring(3));
+                say(c, "Pesan terkirim ke orang tua");
+                if (onSent != null) new Handler(Looper.getMainLooper()).post(onSent);
+            } catch (Exception e) { say(c, "Gagal mengirim, cek internet"); }
+        });
+    }
 }

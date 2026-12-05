@@ -36,11 +36,16 @@ public class ParentService extends Service {
             JSONArray a = (JSONArray) Api.rpc(this, "get_alerts", Api.args("p_after", after));
             for (int i = 0; i < a.length(); i++) {
                 JSONObject x = a.getJSONObject(i);
+                if ("child_msg".equals(x.optString("kind"))) {
+                    String b = x.optString("body");
+                    Chat.add(this, x.optString("device_id", x.optString("name")), false, b.startsWith("💬 ") ? b.substring(3) : b);
+                }
                 Ui.notify(this, 100 + (int) (x.getLong("id") % 1000), x.optString("name"), x.optString("body"), ParentActivity.class);
                 after = Math.max(after, x.getLong("id"));
             }
             Store.p(this).edit().putLong("alert_id", after).apply();
         } catch (Exception ignored) { }
+        try { FamilyChat.pollAndNotify(this); } catch (Exception ignored) { }
         checkOffline();
     }
 

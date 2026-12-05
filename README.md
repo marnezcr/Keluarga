@@ -114,6 +114,29 @@ Ini sengaja **tidak dibuat diam-diam**:
 
 Cocok untuk menemukan HP yang tertinggal (lihat sekeliling lewat kamera, atau dengar suara sekitar), bukan untuk memantau diam-diam.
 
+### Tampilan chat lebih rapi (v1.17)
+Ruang keluarga memakai gelembung pesan: pesan Anda di kanan (hijau), pesan anggota lain di kiri dengan nama dan perannya, jam di tiap gelembung, pesan 🚨 PENTING berlatar merah muda. Baris ketik berbentuk kapsul dengan tombol bulat 🚨 dan ➤. Layar kunci memakai gelembung yang sama. Tampilan menggulir ke pesan terbaru hanya bila Anda sedang di bagian bawah, sehingga tidak mengganggu saat membaca pesan lama.
+
+### Ruang keluarga di layar kunci (v1.16)
+Layar "HP dikunci" kini punya tombol **👨‍👩‍👧 Ruang keluarga (chat)**: membuka riwayat 30 pesan terakhir, kolom ketik, **Kirim** dan **🚨 PENTING**, diperbarui tiap 4 detik selagi terbuka. Layar kunci dibungkus ScrollView supaya semua tombol tetap terjangkau di HP kecil atau saat papan ketik terbuka.
+
+### Ruang keluarga (v1.15)
+Tombol **💬 Ruang keluarga (chat bersama)** ada di layar utama orang tua dan di HP anak (termasuk saat menu izin disembunyikan). Semua orang tua di keluarga yang sama dan semua anak yang terpasang di keluarga itu bisa saling berkirim pesan; kakak/adik bisa memberi tahu orang tua atau saudara bila HP orang tua tidak aktif. Tombol **🚨 Kirim PENTING** menandai pesan dengan 🚨 dan judul notifikasi "PENTING". Pesan tersimpan 30 hari di Supabase (tabel `family_chat`), dibaca semua anggota keluarga (orang tua dan anak) dan terlihat oleh admin Supabase. Notifikasi pesan baru: HP orang tua ±30 detik, HP anak ±15-20 detik. **Jalankan ulang `supabase/schema.sql`** (tabel `family_chat`, fungsi `chat_send`, `chat_fetch`).
+
+### Percakapan dua arah & menu izin tersembunyi (v1.14)
+- **Percakapan**: tombol **✉️ Pesan / percakapan** (orang tua) dan **💬 Kirim pesan ke orang tua** (anak) membuka jendela dengan riwayat dan kolom ketik. Riwayat disimpan di tiap HP (maks. 100 pesan per anak). Balasan masuk lewat jalur yang sama (HP anak ±5-20 detik, HP orang tua ±30 detik).
+- **Menu izin**: di HP anak ada **💾 Simpan & sembunyikan menu izin**. Setelah itu daftar izin hilang, hanya tombol sampai/waktu/pesan/SOS yang tersisa. Orang tua menampilkannya lagi lewat tombol **👁️ Tampilkan menu izin di HP anak** di layar anak. **Wajib menjalankan ulang `supabase/schema.sql`** (kolom `perms_hidden`, fungsi `set_perms_hidden`, `get_alerts` memuat `device_id`).
+
+### Pesan dari anak (v1.13)
+Tombol **💬 Kirim pesan ke orang tua** ada di layar izin HP anak dan di layar kunci. Pesan (maks. 150 karakter, jeda 5 detik antar pesan) tiba sebagai notifikasi di HP orang tua, sama seperti peringatan lain. Tidak perlu mengubah skema Supabase.
+
+### Perbaikan v1.12 (foto/rekaman tidak muncul di HP orang tua)
+- Android 11+ melarang kamera/mikrofon dari layanan latar belakang, sehingga sebelumnya gagal tanpa pesan. Kini HP anak membuka layar tembus sesaat (`CaptureActivity`) untuk mengambil foto/rekaman; tetap ada ikon privasi dan notifikasi di HP anak.
+- Foto memakai pratinjau ±1,2 detik dulu (tidak lagi gelap) dan orientasi benar.
+- Unggahan tidak lagi memakai `x-upsert` (membutuhkan kebijakan UPDATE yang tidak ada).
+- Setiap kegagalan (izin belum diberikan, kamera sibuk, unggah gagal) kini dikirim ke orang tua sebagai peringatan "Foto gagal: ..." / "Rekaman gagal: ...".
+- Syarat: HP anak harus punya izin langkah 4 (Tampil di atas aplikasi lain) dan langkah 7 (Kamera & mikrofon). Jalankan ulang `schema.sql` bila belum pernah sejak v1.10.
+
 ## Pengaturan HP dan Pengaturan Cepat
 - **Penjaga Pengaturan (langkah 8, Aksesibilitas)**: bila anak membuka Pengaturan atau pemasang aplikasi, ia langsung dikembalikan ke layar utama. Saat HP dikunci semua layar Pengaturan ditolak; saat tidak dikunci hanya layar yang menampilkan nama "Jaga Keluarga" (info aplikasi, Admin perangkat, daftar aplikasi). Layanan ini tidak menyimpan atau mengirim isi layar. Di Android 13+ untuk APK di luar Play Store, buka dulu Info aplikasi Jaga Keluarga > menu titik tiga > **Izinkan setelan terbatas**, baru aktifkan di Aksesibilitas.
 - **Device Owner**: selama HP dikunci, status bar dimatikan total (panel notifikasi dan Pengaturan Cepat tidak bisa ditarik), lalu dihidupkan lagi saat dibuka. Tanpa Device Owner Android tidak mengizinkan aplikasi mematikan Pengaturan Cepat; penjaga di atas yang menutup jalan ke Pengaturan.

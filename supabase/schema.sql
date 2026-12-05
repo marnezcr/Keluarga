@@ -155,7 +155,7 @@ end $$;
 create or replace function public.get_alerts(p_after bigint) returns json
 language sql security definer set search_path = public as $$
   select coalesce(json_agg(x order by x.id), '[]'::json) from (
-    select a.id, a.kind, a.body, a.at, d.name from alerts a join devices d on d.id = a.device_id
+    select a.id, a.device_id, a.kind, a.body, a.at, d.name from alerts a join devices d on d.id = a.device_id
     where d.parent_id = auth.uid() and a.id > p_after order by a.id desc limit 30) x;
 $$;
 
@@ -478,7 +478,7 @@ $$;
 create or replace function public.get_alerts(p_after bigint) returns json
 language sql security definer set search_path = public as $$
   select coalesce(json_agg(x order by x.id), '[]'::json) from (
-    select a.id, a.kind, a.body, a.at, d.name from alerts a join devices d on d.id = a.device_id
+    select a.id, a.device_id, a.kind, a.body, a.at, d.name from alerts a join devices d on d.id = a.device_id
     where d.family_id in (select family_id from family_members where user_id = auth.uid())
       and a.id > p_after order by a.id desc limit 30) x;
 $$;
@@ -621,6 +621,86 @@ begin
   return get_device(p_id);
 end $$;
 
+-- ===== v1.14: menu izin HP anak bisa disembunyikan (anak/orang tua) dan hanya orang tua yang menampilkan lagi =====
+alter table public.devices add column if not exists perms_hidden boolean not null default false;
+
+create or replace function public.set_perms_hidden(p_id uuid, p_hidden boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_hidden then
+    if not exists (select 1 from devices d where d.id = p_id and (d.child_id = auth.uid()
+        or d.family_id in (select family_id from family_members where user_id = auth.uid()))) then
+      raise exception 'akses ditolak';
+    end if;
+  else
+    perform _is_parent(p_id);
+  end if;
+  update devices set perms_hidden = p_hidden where id = p_id;
+end $$;
+
+-- ===== v1.15: ruang keluarga (chat bersama orang tua + semua anak dalam satu keluarga) =====
+create table if not exists public.family_chat (
+  id bigserial primary key,
+  family_id uuid not null references public.families(id) on delete cascade,
+  sender uuid not null,
+  sender_name text not null,
+  role text not null check (role in ('parent', 'child')),
+  urgent boolean not null default false,
+  body text not null,
+  at timestamptz not null default now()
+);
+create index if not exists family_chat_fam on public.family_chat(family_id, id);
+alter table public.family_chat enable row level security;
+revoke all on public.family_chat from anon, authenticated;
+do $$ begin
+  if exists (select 1 from pg_class where relname = 'family_chat_id_seq') then
+    execute 'revoke all on sequence public.family_chat_id_seq from anon, authenticated';
+  end if;
+end $$;
+
+-- keluarga + nama + peran pemanggil (orang tua = anggota keluarga; anak = HP anak yang terpasang)
+create or replace function public._chat_ctx() returns json
+language plpgsql security definer set search_path = public as $$
+declare f uuid; n text; r text;
+begin
+  if auth.uid() is null then raise exception 'belum masuk'; end if;
+  select m.family_id, split_part(u.email, '@', 1) into f, n
+    from family_members m join auth.users u on u.id = m.user_id where m.user_id = auth.uid() limit 1;
+  if f is not null then r := 'parent';
+  else
+    select d.family_id, d.name into f, n from devices d where d.child_id = auth.uid() and d.family_id is not null limit 1;
+    r := 'child';
+  end if;
+  if f is null then raise exception 'belum tergabung keluarga'; end if;
+  return json_build_object('f', f, 'n', coalesce(nullif(n, ''), '?'), 'r', r);
+end $$;
+
+create or replace function public.chat_send(p_body text, p_urgent boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare c json := _chat_ctx(); b text := left(btrim(coalesce(p_body, '')), 300);
+begin
+  if b = '' then raise exception 'pesan kosong'; end if;
+  if (select count(*) from family_chat where sender = auth.uid() and at > now() - interval '1 minute') >= 20 then
+    raise exception 'terlalu cepat, tunggu sebentar';
+  end if;
+  insert into family_chat(family_id, sender, sender_name, role, urgent, body)
+    values ((c->>'f')::uuid, auth.uid(), c->>'n', c->>'r', coalesce(p_urgent, false), b);
+  delete from family_chat where family_id = (c->>'f')::uuid and at < now() - interval '30 days';
+end $$;
+
+-- p_after = 0: 50 pesan terakhir; selain itu pesan dengan id lebih besar (maks. 100)
+create or replace function public.chat_fetch(p_after bigint default 0) returns json
+language plpgsql security definer set search_path = public as $$
+declare c json := _chat_ctx(); fam uuid; base bigint;
+begin
+  fam := (c->>'f')::uuid;
+  base := case when coalesce(p_after, 0) > 0 then p_after
+               else coalesce((select max(id) from family_chat where family_id = fam), 0) - 50 end;
+  return (select coalesce(json_agg(x order by x.id), '[]'::json) from (
+    select m.id, m.sender_name as name, m.role, m.urgent, m.body, m.at, (m.sender = auth.uid()) as mine
+    from family_chat m where m.family_id = fam and m.id > base order by m.id limit 100) x);
+end $$;
+
 -- hanya pengguna yang sudah masuk yang boleh memanggil
 do $$
 declare f record;
@@ -629,7 +709,7 @@ begin
     where n.nspname = 'public' and p.proname in ('_is_parent','_is_child','create_pair_code','pair_device',
       'list_devices','get_device','get_history','get_alerts','set_lock','send_command','set_rules',
       'remove_device','watch_device','report_state','report_media','fetch_commands','add_alert','get_requests','answer_time','request_time',
-      'child_start_pair','child_pair_status','claim_child',
+      'child_start_pair','child_pair_status','claim_child','set_perms_hidden','chat_send','chat_fetch','_chat_ctx',
       'create_family_invite','join_family','family_info','leave_family','_my_family','_gen_code')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);

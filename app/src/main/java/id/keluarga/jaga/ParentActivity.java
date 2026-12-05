@@ -34,6 +34,7 @@ public class ParentActivity extends Activity {
         Ui.add(l, reqs);
         Ui.button(l, "+ Tambah anak", this::addChild);
         Ui.button(l, "Muat ulang", this::load);
+        Ui.button(l, "💬 Ruang keluarga (chat bersama)", () -> startActivity(new Intent(this, FamilyChatActivity.class)));
         Ui.button(l, "👨‍👩‍👧 Keluarga (undang orang tua lain)", () -> startActivity(new Intent(this, FamilyActivity.class)));
         Ui.button(l, "🔒 Kunci permanen HP anak (QR setup)", () -> startActivity(new Intent(this, ProvisionActivity.class)));
         Ui.button(l, "Keluar akun", () -> {
