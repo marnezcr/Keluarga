@@ -145,7 +145,7 @@ public class ChildService extends Service implements LocationListener {
             overlay.show(lock && !exempt, Store.get(ChildService.this, "phone"));
             quiet(lock);
             GuardService.locked = lock;
-            if (lock != statusBarOff) { statusBarOff = lock; Owner.statusBar(this, lock); } // Device Owner: tanpa panel notifikasi/Pengaturan Cepat saat dikunci
+            if (lock != statusBarOff) { statusBarOff = lock; Owner.statusBar(ChildService.this, lock); } // Device Owner: tanpa panel notifikasi/Pengaturan Cepat saat dikunci
             h.postDelayed(this, 2000);
         }
     };
@@ -252,15 +252,15 @@ public class ChildService extends Service implements LocationListener {
                         || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
                 boolean gpsWas = Store.p(this).getBoolean("gps_off_sent", false);
                 if (!gps && !gpsWas) {
-                    alert(id, "gps_off", "📵 Lokasi (GPS) dimatikan di HP anak");
+                    alert(id, "gps_off", "瞳 Lokasi (GPS) dimatikan di HP anak");
                     Store.p(this).edit().putBoolean("gps_off_sent", true).apply();
                 } else if (gps && gpsWas) {
-                    alert(id, "gps_on", "📍 Lokasi (GPS) di HP anak aktif kembali");
+                    alert(id, "gps_on", "桃 Lokasi (GPS) di HP anak aktif kembali");
                     Store.p(this).edit().putBoolean("gps_off_sent", false).apply();
                 }
                 if (level <= 15 && !charging) {
                     if (!Store.p(this).getBoolean("low_sent", false)) {
-                        alert(id, "low_battery", "🔋 Baterai HP anak tinggal " + level + "%");
+                        alert(id, "low_battery", "萩 Baterai HP anak tinggal " + level + "%");
                         Store.p(this).edit().putBoolean("low_sent", true).apply();
                     }
                 } else if (level > 25) Store.p(this).edit().putBoolean("low_sent", false).apply();
@@ -285,7 +285,7 @@ public class ChildService extends Service implements LocationListener {
         if (l == null || l.getAccuracy() > 100) return;
         String prev = Store.p(this).getString("zone_state", null);
         List<String> was = new ArrayList<>();
-        if (prev != null) for (String x : prev.split("\\|")) if (!x.isEmpty()) was.add(x);
+        if (prev != null) for (String x : prev.split("\|")) if (!x.isEmpty()) was.add(x);
         List<String> now = new ArrayList<>();
         for (int i = 0; i < zones.length(); i++) {
             JSONObject z = zones.getJSONObject(i);
@@ -297,7 +297,7 @@ public class ChildService extends Service implements LocationListener {
             if (prev != null && inside != was.contains(key)) {
                 String name = z.optString("n", "zona");
                 alert(id, inside ? "zone_enter" : "zone_exit",
-                        inside ? "📍 Anak tiba di " + name : "🚶 Anak berangkat dari " + name);
+                        inside ? "桃 Anak tiba di " + name : "垳 Anak berangkat dari " + name);
             }
         }
         Store.p(this).edit().putString("zone_state", String.join("|", now)).apply();
