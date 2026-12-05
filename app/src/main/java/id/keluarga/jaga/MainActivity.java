@@ -1,6 +1,7 @@
 package id.keluarga.jaga;
 
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputType;
@@ -13,7 +14,21 @@ public class MainActivity extends Activity {
         String role = Store.get(this, "role");
         if (role.equals("parent")) { go(ParentActivity.class); return; }
         if (role.equals("child")) { go(ChildActivity.class); return; }
+        if (Store.get(this, "released").equals("1")) { released(); return; }
         chooseRole();
+    }
+
+    /** HP ini sudah dilepas orang tua: ajak menghapus aplikasi. */
+    private void released() {
+        getSystemService(NotificationManager.class).cancel(3);
+        LinearLayout l = Ui.column(this);
+        Ui.text(l, "Pemantauan dihentikan", 24);
+        Ui.text(l, "Orang tua sudah melepas HP ini. Lokasi, kunci layar, dan izin admin sudah dimatikan. "
+                + "Hapus aplikasi ini: ketuk tombol di bawah, lalu pilih OK pada layar konfirmasi Android.", 16);
+        Ui.button(l, "🗑 Hapus aplikasi ini", () -> Uninstall.prompt(this));
+        Ui.button(l, "Pakai lagi (pasang ke orang tua)", () -> { Store.p(this).edit().remove("released").apply(); chooseRole(); });
+        Ui.page(this, l);
+        Uninstall.prompt(this);
     }
 
     private void go(Class<?> c) { startActivity(new Intent(this, c)); finish(); }

@@ -290,12 +290,15 @@ public class ChildService extends Service implements LocationListener {
         if (stopped) return;
         stopped = true;
         Store.clear(this);
+        Store.put(this, "released", "1"); // layar "hapus aplikasi" tampil saat aplikasi dibuka
         Owner.release(this); // lepas Device Owner lebih dulu bila ada
         try {
             if (adminActive()) getSystemService(DevicePolicyManager.class)
                     .removeActiveAdmin(new ComponentName(this, AdminReceiver.class));
         } catch (Exception ignored) { }
-        Ui.notify(this, 3, "Pemantauan dihentikan", "Perangkat ini sudah dilepas oleh orang tua.", MainActivity.class);
+        if (overlay != null) overlay.show(false, "");
+        Ui.notify(this, 3, "Pemantauan dihentikan", "Ketuk untuk menghapus aplikasi dari HP ini.", MainActivity.class);
+        Uninstall.prompt(this); // langsung tampil bila Android mengizinkan; bila tidak, lewat notifikasi di atas
         stopSelf();
     }
 

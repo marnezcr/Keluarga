@@ -76,7 +76,7 @@ Agar aplikasi tidak bisa dihentikan paksa, dicopot, atau di-reset dari Pengatura
 2. HP orang tua: tombol **Kunci permanen HP anak** > isi alamat APK dan Wi-Fi > **Buat QR**.
 3. HP anak (baru / sudah di-reset): di layar pertama setup ketuk layar 6 kali, lalu pindai QR.
 4. Selesai setup, pasang akun Google, buka Jaga Keluarga > Ini HP Anak > scan/kode seperti biasa.
-5. Melepas: **Hapus perangkat ini** di aplikasi orang tua. HP anak melepas semua perlindungan sendiri (butuh internet).
+5. Melepas: **Hapus perangkat ini** di aplikasi orang tua. HP anak melepas semua perlindungan sendiri (butuh internet). Setelah itu HP anak otomatis meminta aplikasi dihapus (lihat "Menghapus anak").
 Pemeriksaan: SHA-256 sertifikat `signing.keystore` = `AA:B0:2F:6B:3D:B6:0D:03:D6:40:40:2D:5B:99:94:DE:08:45:0E:0A:0C:C3:5F:F0:2C:93:ED:5B:68:D8:12:03`.
 
 ## Memperbarui ke 1.5 dari 1.4
@@ -88,6 +88,15 @@ Skema SQL tidak berubah. Pasang SMTP kustom dan ubah template email (bagian 1 la
 3. (Opsional) setelah hook dimatikan, hapus fungsinya: `drop function if exists public.custom_access_token_hook(jsonb);`
 4. Build dan instal APK 1.5 di **semua** HP. Tanda tangan sama, jadi instal biasa menimpa yang lama. APK 1.3 tidak kompatibel dengan skema ini, jadi perbarui orang tua dan anak bersamaan.
 5. Setelah semua HP diperbarui, EMQX, secret `MQTT_HOST` dan `MQTT_PORT` di GitHub tidak dipakai lagi dan boleh dihapus.
+
+## Menghapus anak (aplikasi ikut dihapus dari HP anak)
+Orang tua: buka nama anak > **Hapus perangkat ini**. Saat HP anak online (paling lama ~20 detik, atau ~5 detik bila HP anak sedang aktif), aplikasi di HP anak otomatis:
+1. mematikan lokasi, layar kunci, alarm, dan layanan latar belakang,
+2. menghapus semua data aplikasi dan sesi akun,
+3. melepas Device Owner dan admin perangkat (bila ada), termasuk semua pemblokiran (paksa berhenti, hapus, reset pabrik, safe mode),
+4. membuka layar konfirmasi **Hapus aplikasi** bawaan Android dan menampilkan notifikasi "Ketuk untuk menghapus aplikasi".
+
+Android tidak mengizinkan aplikasi menghapus dirinya sendiri secara diam-diam, jadi langkah terakhir butuh satu ketukan **OK** di HP anak. Selama belum diketuk, aplikasi sudah tidak aktif sama sekali (tanpa layanan, lokasi, atau kontrol), dan bila dibuka hanya menampilkan layar "Hapus aplikasi ini". Bila HP anak sedang offline, pelepasan baru terjadi saat HP kembali online.
 
 ## Batasan
 - Tanpa push/broker, HP anak baru tahu orang tua sedang melihat pada laporan berikutnya (sampai ~20 detik setelah layar dibuka). Setelah itu pembaruan tiap ~5 detik. Lokasi di peta tertinggal sekitar 5 sampai 9 detik dari posisi sebenarnya.

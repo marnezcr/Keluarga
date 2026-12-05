@@ -271,7 +271,8 @@ public class DeviceActivity extends Activity {
 
     private void remove() {
         new AlertDialog.Builder(this).setTitle("Hapus perangkat?")
-                .setMessage("Pemantauan di HP anak akan berhenti dan riwayatnya dihapus.")
+                .setMessage("Pemantauan di HP anak berhenti, semua kontrol dan perlindungan dilepas, dan riwayatnya dihapus. "
+                        + "HP anak perlu online. Lalu HP anak diminta menghapus aplikasinya: anak perlu menekan OK pada layar konfirmasi Android.")
                 .setNegativeButton("Batal", null)
                 .setPositiveButton("Hapus", (d, w) -> Ui.run(this, () -> {
                     Api.rpc(this, "remove_device", Api.args("p_id", id));
