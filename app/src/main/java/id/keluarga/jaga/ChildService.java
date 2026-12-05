@@ -285,7 +285,7 @@ public class ChildService extends Service implements LocationListener {
         if (l == null || l.getAccuracy() > 100) return;
         String prev = Store.p(this).getString("zone_state", null);
         List<String> was = new ArrayList<>();
-        if (prev != null) for (String x : prev.split("\|")) if (!x.isEmpty()) was.add(x);
+        if (prev != null) for (String x : prev.split("\\|")) if (!x.isEmpty()) was.add(x);
         List<String> now = new ArrayList<>();
         for (int i = 0; i < zones.length(); i++) {
             JSONObject z = zones.getJSONObject(i);
