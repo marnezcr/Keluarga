@@ -82,9 +82,13 @@ public class ChildActivity extends Activity {
                 poll(code, gen);
             } catch (Exception e) {
                 if (gen != pollGen) return;
+                String m = String.valueOf(e.getMessage());
+                if (m.toLowerCase(java.util.Locale.ROOT).contains("anonymous sign-ins are disabled"))
+                    m = "Login anonim belum diaktifkan di Supabase. Aktifkan \"Allow anonymous sign-ins\" di Authentication > Sign In / Providers, lalu tekan Coba lagi.";
+                final String shown = m;
                 runOnUiThread(() -> {
                     pairBox.removeAllViews();
-                    Ui.text(pairBox, "Gagal menyiapkan kode: " + e.getMessage(), 15);
+                    Ui.text(pairBox, "Gagal menyiapkan kode: " + shown, 15);
                     Ui.button(pairBox, "Coba lagi", this::beginPairing);
                 });
             }

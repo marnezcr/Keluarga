@@ -25,7 +25,7 @@ Tidak membaca chat, SMS, foto, mikrofon, atau kamera. HP anak selalu menampilkan
 1. Buat project di supabase.com.
 2. **SQL Editor** > tempel seluruh `supabase/schema.sql` > Run.
 3. **Authentication** > pengaturan Sign In / Providers:
-   - aktifkan **Allow anonymous sign-ins** (untuk HP anak)
+   - aktifkan **Allow anonymous sign-ins** (untuk HP anak; bila mati, HP anak menampilkan "Gagal menyiapkan kode ... Anonymous sign-ins are disabled")
    - provider Email: biarkan **Confirm email** menyala (aktivasi lewat kode di email)
 4. **Email untuk kode aktivasi** (wajib, kalau tidak pendaftar tidak menerima email):
    - Email bawaan Supabase hanya 2 email per jam dan hanya ke anggota tim, jadi pasang **SMTP kustom**: **Authentication > Emails > SMTP Settings** (mis. Resend, Brevo, atau SMTP Gmail dengan sandi aplikasi).

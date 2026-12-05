@@ -1,6 +1,7 @@
 package id.keluarga.jaga;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -67,6 +68,19 @@ final class Ui {
         e.setHint(hint);
         e.setInputType(type);
         return add(l, e);
+    }
+
+    /** Dialog pilihan: pesan di atas, tombol pilihan di bawahnya. (setMessage dan setItems tidak bisa dipakai bersamaan: daftar pilihan tidak tampil.) */
+    static void choose(Activity a, String title, String message, String[] labels, java.util.function.IntConsumer onPick) {
+        LinearLayout box = column(a);
+        text(box, message, 15);
+        final AlertDialog[] dlg = new AlertDialog[1];
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            button(box, labels[i], () -> { dlg[0].dismiss(); onPick.accept(idx); });
+        }
+        dlg[0] = new AlertDialog.Builder(a).setTitle(title).setView(box).setNegativeButton("Batal", null).create();
+        dlg[0].show();
     }
 
     static void toast(Activity a, String s) {

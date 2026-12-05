@@ -90,14 +90,8 @@ public class ParentActivity extends Activity {
 
     /** Pilih cara menambah anak: scan QR atau ketik kode yang tampil di HP anak. */
     private void addChild() {
-        new AlertDialog.Builder(this)
-                .setTitle("Tambah anak")
-                .setMessage("Di HP anak pilih \"Ini HP Anak\"; QR dan kode akan muncul di sana.")
-                .setItems(new String[]{"Scan QR dari HP anak", "Masukkan kode"}, (d, w) -> {
-                    if (w == 0) scan(); else typeCode();
-                })
-                .setNegativeButton("Batal", null)
-                .show();
+        Ui.choose(this, "Tambah anak", "Di HP anak pilih \"Ini HP Anak\"; QR dan kode akan muncul di sana.",
+                new String[]{"Scan QR dari HP anak", "Masukkan kode"}, w -> { if (w == 0) scan(); else typeCode(); });
     }
 
     private void scan() {

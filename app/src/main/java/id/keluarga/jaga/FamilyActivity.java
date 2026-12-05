@@ -76,12 +76,8 @@ public class FamilyActivity extends Activity {
     }
 
     private void joinMenu() {
-        new AlertDialog.Builder(this)
-                .setTitle("Gabung ke keluarga lain")
-                .setMessage("Anak yang sudah Anda tambahkan akan ikut pindah ke keluarga tersebut.")
-                .setItems(new String[]{"Scan QR undangan", "Masukkan kode"}, (d, w) -> { if (w == 0) scan(); else type(); })
-                .setNegativeButton("Batal", null)
-                .show();
+        Ui.choose(this, "Gabung ke keluarga lain", "Anak yang sudah Anda tambahkan akan ikut pindah ke keluarga tersebut.",
+                new String[]{"Scan QR undangan", "Masukkan kode"}, w -> { if (w == 0) scan(); else type(); });
     }
 
     private void scan() {
