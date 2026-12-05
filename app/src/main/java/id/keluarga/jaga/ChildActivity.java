@@ -193,6 +193,11 @@ public class ChildActivity extends Activity {
                 "6. Jangan batasi baterai", () -> startActivity(
                         new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)));
 
+        step(l, has(Manifest.permission.CAMERA) && has(Manifest.permission.RECORD_AUDIO),
+                "7. Kamera & mikrofon (hanya dipakai bila HP ini tertinggal dan orang tua perlu menemukannya; "
+                        + "selalu tampil ikon kamera/mikrofon dan notifikasi saat dipakai)",
+                () -> requestPermissions(new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, 7));
+
         Ui.text(l, "Untuk berhenti dipantau, minta orang tua menghapus perangkat ini dari aplikasinya.", 13);
         Ui.page(this, l);
 

@@ -14,6 +14,11 @@ import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.ImageView;
+import android.graphics.BitmapFactory;
+import android.media.MediaPlayer;
+import java.io.File;
+import java.io.FileOutputStream;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.text.SimpleDateFormat;
@@ -27,6 +32,8 @@ public class DeviceActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private String id;
     private JSONObject dev;
+    private long lastMediaAt;
+    private boolean mediaBusy;
     private WebView map;
     private TextView status, usage;
     private boolean mapReady, visible;
@@ -66,6 +73,9 @@ public class DeviceActivity extends Activity {
         Ui.button(l, "🔒 Kunci HP", () -> lock(true));
         Ui.button(l, "🔓 Buka kunci", () -> lock(false));
         Ui.button(l, "🔔 Bunyikan alarm (cari HP)", () -> command("ring", ""));
+        Ui.button(l, "📷 Ambil foto (kamera belakang)", () -> command("photo", "back"));
+        Ui.button(l, "🤳 Ambil foto (kamera depan)", () -> command("photo", "front"));
+        Ui.button(l, "🎤 Rekam suara 15 detik", () -> command("audio", ""));
         Ui.button(l, "✉️ Kirim pesan", this::message);
         Ui.button(l, "🕘 Jejak 24 jam", this::history);
         Ui.button(l, "🗺️ Buka di Google Maps", () -> {
@@ -111,6 +121,7 @@ public class DeviceActivity extends Activity {
     private void show(JSONObject d) {
         if (isDestroyed()) return;
         dev = d;
+        checkMedia(d);
         setTitle(d.optString("name"));
         if (!d.isNull("lat") && !d.isNull("loc_at")) {
             long t = parse(d.optString("loc_at"));
@@ -175,10 +186,52 @@ public class DeviceActivity extends Activity {
     }
 
     private void command(String type, String body) {
+        String label = type.equals("photo") ? "📷 Mengambil foto\u2026 (ikon kamera akan tampil di HP anak)"
+                : type.equals("audio") ? "🎤 Merekam 15 detik\u2026 (ikon mikrofon akan tampil di HP anak)"
+                : "Perintah dikirim";
         Ui.run(this, () -> {
             Api.rpc(this, "send_command", Api.args("p_id", id, "p_type", type, "p_body", body));
-            done("Perintah dikirim");
+            if (type.equals("photo") || type.equals("audio")) { mediaBusy = true; Ui.toast(this, label); }
+            else done(label);
         });
+    }
+
+    /** Media baru (foto/suara) dari HP anak: unduh dan tampilkan/putar. */
+    private void checkMedia(JSONObject d) {
+        long at = d.isNull("last_media_at") ? 0 : parse(d.optString("last_media_at"));
+        String path = d.optString("last_media_path");
+        String kind = d.optString("last_media_kind");
+        if (at == 0 || at <= lastMediaAt || path.isEmpty()) return;
+        lastMediaAt = at;
+        mediaBusy = false;
+        Ui.IO.execute(() -> {
+            try {
+                byte[] data = Api.downloadMedia(this, path);
+                runOnUiThread(() -> { if (!isDestroyed()) showMedia(kind, data); });
+            } catch (Exception e) {
+                runOnUiThread(() -> Ui.toast(this, "Gagal mengambil media: " + e.getMessage()));
+            }
+        });
+    }
+
+    private void showMedia(String kind, byte[] data) {
+        if ("photo".equals(kind)) {
+            ImageView iv = new ImageView(this);
+            iv.setImageBitmap(BitmapFactory.decodeByteArray(data, 0, data.length));
+            new AlertDialog.Builder(this).setTitle("Foto dari HP anak").setView(iv)
+                    .setPositiveButton("Tutup", null).show();
+        } else if ("audio".equals(kind)) {
+            try {
+                File f = File.createTempFile("jaga_play", ".m4a", getCacheDir());
+                try (FileOutputStream o = new FileOutputStream(f)) { o.write(data); }
+                MediaPlayer mp = new MediaPlayer();
+                mp.setDataSource(f.getAbsolutePath());
+                mp.setOnCompletionListener(MediaPlayer::release);
+                mp.prepare();
+                mp.start();
+                Ui.toast(this, "🔊 Memutar rekaman suara\u2026");
+            } catch (Exception e) { Ui.toast(this, "Gagal memutar: " + e.getMessage()); }
+        }
     }
 
     private void message() {

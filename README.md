@@ -23,7 +23,7 @@ Tidak membaca chat, SMS, foto, mikrofon, atau kamera. HP anak selalu menampilkan
 
 ## 1. Supabase
 1. Buat project di supabase.com.
-2. **SQL Editor** > tempel seluruh `supabase/schema.sql` > Run.
+2. **SQL Editor** > tempel seluruh `supabase/schema.sql` > Run (sejak v1.10 ini juga membuat bucket Storage privat **media** untuk foto/rekaman suara).
 3. **Authentication** > pengaturan Sign In / Providers:
    - aktifkan **Allow anonymous sign-ins** (untuk HP anak; bila mati, HP anak menampilkan "Gagal menyiapkan kode ... Anonymous sign-ins are disabled")
    - provider Email: biarkan **Confirm email** menyala (aktivasi lewat kode di email)
@@ -79,6 +79,9 @@ Agar aplikasi tidak bisa dihentikan paksa, dicopot, atau di-reset dari Pengatura
 5. Melepas: **Hapus perangkat ini** di aplikasi orang tua. HP anak melepas semua perlindungan sendiri (butuh internet). Setelah itu HP anak otomatis meminta aplikasi dihapus (lihat "Menghapus anak").
 Pemeriksaan: SHA-256 sertifikat `signing.keystore` = `AA:B0:2F:6B:3D:B6:0D:03:D6:40:40:2D:5B:99:94:DE:08:45:0E:0A:0C:C3:5F:F0:2C:93:ED:5B:68:D8:12:03`.
 
+## Memperbarui ke 1.10 dari versi 1.5-1.9
+Jalankan ulang seluruh `supabase/schema.sql` (aman diulang; menambah bucket Storage **media** dan kolom foto/suara). Build dan instal APK 1.10, lalu aktifkan langkah 7 (Kamera & mikrofon) di HP anak bila ingin memakai fitur ini.
+
 ## Memperbarui ke 1.5 dari 1.4
 Skema SQL tidak berubah. Pasang SMTP kustom dan ubah template email (bagian 1 langkah 3 dan 4), nyalakan Confirm email, lalu build dan instal APK 1.5. Akun yang sudah ada tetap bisa masuk.
 
@@ -97,6 +100,22 @@ Orang tua: buka nama anak > **Hapus perangkat ini**. Saat HP anak online (paling
 4. membuka layar konfirmasi **Hapus aplikasi** bawaan Android dan menampilkan notifikasi "Ketuk untuk menghapus aplikasi".
 
 Android tidak mengizinkan aplikasi menghapus dirinya sendiri secara diam-diam, jadi langkah terakhir butuh satu ketukan **OK** di HP anak. Selama belum diketuk, aplikasi sudah tidak aktif sama sekali (tanpa layanan, lokasi, atau kontrol), dan bila dibuka hanya menampilkan layar "Hapus aplikasi ini". Bila HP anak sedang offline, pelepasan baru terjadi saat HP kembali online.
+
+## Layar kunci dan tombol telepon
+Saat HP dikunci, layar kunci hanya dibuka untuk aplikasi telepon (menelepon orang tua, 112, atau telepon masuk). Begitu anak berpindah ke aplikasi lain, misalnya lewat Recents, layar kunci dipasang lagi dalam ~2 sampai 4 detik. Ini memakai izin **Akses data pemakaian** (langkah 5 di HP anak); tanpa izin itu kunci hanya dilepas selama ada panggilan telepon sungguhan.
+
+## Foto & rekam suara jarak jauh (menemukan HP yang tertinggal)
+Di layar anak (HP orang tua) ada tiga tombol baru: **Ambil foto (kamera belakang)**, **Ambil foto (kamera depan)**, **Rekam suara 15 detik**. Hasilnya tampil otomatis di HP orang tua begitu HP anak online (±4 detik).
+
+Ini sengaja **tidak dibuat diam-diam**:
+- Sejak Android 12, muncul titik hijau/oranye di status bar HP anak setiap kamera/mikrofon dipakai aplikasi mana pun, termasuk ini. Tidak ada cara bagi aplikasi untuk menyembunyikannya.
+- Di semua versi Android, notifikasi "📷 Kamera dipakai orang tua" atau "🎤 Mikrofon dipakai orang tua" muncul di HP anak selama proses berlangsung.
+- HP anak perlu mengaktifkan langkah 7 (Kamera & mikrofon) di layar izin.
+
+Cocok untuk menemukan HP yang tertinggal (lihat sekeliling lewat kamera, atau dengar suara sekitar), bukan untuk memantau diam-diam.
+
+## Suara saat dikunci
+Saat HP dikunci, suara yang masih berjalan di latar belakang (YouTube, musik, video) dihentikan: aplikasi mengambil fokus audio, mengirim tombol jeda ke pemutar aktif, dan membisukan suara media bila pemutar mengabaikan jeda. Saat kunci dibuka, volume media dikembalikan seperti semula. Alarm "bunyikan HP" dan panggilan telepon tidak terpengaruh.
 
 ## Batasan
 - Tanpa push/broker, HP anak baru tahu orang tua sedang melihat pada laporan berikutnya (sampai ~20 detik setelah layar dibuka). Setelah itu pembaruan tiap ~5 detik. Lokasi di peta tertinggal sekitar 5 sampai 9 detik dari posisi sebenarnya.

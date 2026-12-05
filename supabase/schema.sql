@@ -30,6 +30,9 @@ create table if not exists public.devices (
 alter table public.devices add column if not exists zones jsonb not null default '[]';
 alter table public.devices add column if not exists bonus_until timestamptz;
 alter table public.devices add column if not exists watch_until timestamptz;   -- v1.4: orang tua sedang melihat sampai waktu ini
+alter table public.devices add column if not exists last_media_kind text;      -- v1.10: 'photo' atau 'audio'
+alter table public.devices add column if not exists last_media_path text;      -- v1.10: path di bucket storage 'media'
+alter table public.devices add column if not exists last_media_at timestamptz;
 alter table public.devices drop column if exists zone_lat;
 alter table public.devices drop column if exists zone_lon;
 alter table public.devices drop column if exists zone_radius;
@@ -270,6 +273,35 @@ begin
   perform _is_child(p_id);
   insert into alerts(device_id, kind, body) values (p_id, left(p_kind, 20), left(p_body, 200));
   delete from alerts where device_id = p_id and at < now() - interval '30 days';
+end $$;
+
+-- ===== v1.10: foto & rekaman suara jarak jauh (sengaja tidak diam-diam: Android menampilkan ikon
+-- kamera/mikrofon yang tak bisa disembunyikan, dan HP anak menampilkan notifikasi selama proses) =====
+insert into storage.buckets (id, name, public) values ('media', 'media', false)
+  on conflict (id) do nothing;
+
+-- Hanya HP anak sendiri yang boleh mengunggah, ke folder bernama id perangkatnya sendiri
+drop policy if exists "jaga: anak unggah media sendiri" on storage.objects;
+create policy "jaga: anak unggah media sendiri" on storage.objects for insert to authenticated
+  with check (bucket_id = 'media' and exists (
+    select 1 from devices d where d.id::text = (storage.foldername(name))[1] and d.child_id = auth.uid()));
+
+-- Hanya orang tua/keluarga pemilik perangkat itu yang boleh membaca
+drop policy if exists "jaga: keluarga baca media" on storage.objects;
+create policy "jaga: keluarga baca media" on storage.objects for select to authenticated
+  using (bucket_id = 'media' and exists (
+    select 1 from devices d where d.id::text = (storage.foldername(name))[1]
+      and (d.child_id = auth.uid() or d.family_id in (select family_id from family_members where user_id = auth.uid()))));
+
+-- HP anak melapor setelah berhasil mengunggah
+create or replace function public.report_media(p_id uuid, p_kind text, p_path text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _is_child(p_id);
+  if p_kind not in ('photo', 'audio') then raise exception 'jenis media tidak dikenal'; end if;
+  update devices set last_media_kind = p_kind, last_media_path = p_path, last_media_at = now() where id = p_id;
+  insert into alerts(device_id, kind, body) values (p_id, p_kind,
+    case when p_kind = 'photo' then '📷 Foto baru dari HP anak' else '🎤 Rekaman suara baru dari HP anak' end);
 end $$;
 
 -- ===== pairing v2: HP anak menampilkan QR + kode, orang tua memindai / mengetik =====
@@ -592,7 +624,7 @@ begin
   for f in select p.oid::regprocedure as sig, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('_is_parent','_is_child','create_pair_code','pair_device',
       'list_devices','get_device','get_history','get_alerts','set_lock','send_command','set_rules',
-      'remove_device','watch_device','report_state','fetch_commands','add_alert','get_requests','answer_time','request_time',
+      'remove_device','watch_device','report_state','report_media','fetch_commands','add_alert','get_requests','answer_time','request_time',
       'child_start_pair','child_pair_status','claim_child',
       'create_family_invite','join_family','family_info','leave_family','_my_family','_gen_code')
   loop

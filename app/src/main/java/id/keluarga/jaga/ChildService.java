@@ -14,6 +14,7 @@ import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
@@ -25,6 +26,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.view.KeyEvent;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.ArrayList;
@@ -41,6 +43,9 @@ public class ChildService extends Service implements LocationListener {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private LocationManager lm;
     private LockOverlay overlay;
+    private Foreground fg;
+    private AudioFocusRequest focus;
+    private long lastPause;
     private volatile Location last;
     private volatile boolean stopped;
     private boolean started, fast;
@@ -65,6 +70,7 @@ public class ChildService extends Service implements LocationListener {
             wake.acquire();
             lm = getSystemService(LocationManager.class);
             overlay = new LockOverlay(this);
+            fg = new Foreground(this);
             listen(false);
             h.post(tick);
             h.post(guard);
@@ -124,12 +130,68 @@ public class ChildService extends Service implements LocationListener {
                 Store.p(ChildService.this).edit().putBoolean("was_locked", lock).apply();
                 if (lock) lockScreen();
             }
-            AudioManager am = getSystemService(AudioManager.class);
-            boolean inCall = am.getMode() != AudioManager.MODE_NORMAL;
-            overlay.show(lock && !inCall, Store.get(ChildService.this, "phone"));
+            // Layar kunci hanya boleh terbuka untuk aplikasi telepon (menelepon orang tua / 112 / telepon masuk).
+            // Dulu 45 detik setelah menekan tombol telepon, atau selama mode audio apa pun selain normal, kunci
+            // lepas total sehingga anak bisa membuka aplikasi lain lewat Recents. Kini diperiksa aplikasi yang tampil.
+            int mode = getSystemService(AudioManager.class).getMode();
+            boolean tel = mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE; // bukan VoIP/aplikasi lain
+            boolean exempt = false;
+            if (lock && (tel || overlay.dialing())) {
+                if (overlay.grace()) exempt = true;
+                else if (fg.available()) exempt = isDialer(fg.top());
+                else exempt = tel; // tanpa izin Akses data pemakaian: hanya saat benar-benar ada panggilan
+            }
+            overlay.show(lock && !exempt, Store.get(ChildService.this, "phone"));
+            quiet(lock);
             h.postDelayed(this, 2000);
         }
     };
+
+    /**
+     * Saat HP dikunci, hentikan suara yang masih berjalan di latar belakang (YouTube, musik, video):
+     * ambil fokus audio, kirim tombol "jeda" ke pemutar aktif, dan bisukan suara media bila masih berbunyi.
+     * Saat kunci dibuka, fokus dilepas dan volume media dikembalikan seperti semula.
+     */
+    private void quiet(boolean on) {
+        AudioManager am = getSystemService(AudioManager.class);
+        try {
+            if (on) {
+                if (focus == null) focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                        .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                        .setOnAudioFocusChangeListener(f -> { }).build();
+                am.requestAudioFocus(focus); // pemutar lain kehilangan fokus dan umumnya berhenti sendiri
+                if (am.isMusicActive()) {
+                    long now = SystemClock.elapsedRealtime();
+                    if (now - lastPause > 2000) {
+                        lastPause = now;
+                        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE));
+                        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE));
+                    }
+                    if (!Store.p(this).contains("vol_before")) // aplikasi mengabaikan jeda: bisukan
+                        Store.p(this).edit().putInt("vol_before", am.getStreamVolume(AudioManager.STREAM_MUSIC)).apply();
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0);
+                }
+            } else {
+                if (focus != null) { am.abandonAudioFocusRequest(focus); focus = null; }
+                int v = Store.p(this).getInt("vol_before", -1);
+                if (v >= 0) {
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0);
+                    Store.p(this).edit().remove("vol_before").apply();
+                }
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private boolean isDialer(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        try {
+            if (pkg.equals(getSystemService(android.telecom.TelecomManager.class).getDefaultDialerPackage())) return true;
+        } catch (Exception ignored) { }
+        String p = pkg.toLowerCase(java.util.Locale.ROOT);
+        return p.contains("incallui") || p.contains("dialer") || p.equals("com.android.server.telecom")
+                || p.equals("com.android.phone") || p.equals("com.android.emergency");
+    }
 
     private boolean isSleepTime() {
         String a = Store.get(this, "sleep_start"), b = Store.get(this, "sleep_end");
@@ -268,6 +330,10 @@ public class ChildService extends Service implements LocationListener {
             android.widget.Toast.makeText(this, "Orang tua: " + body, android.widget.Toast.LENGTH_LONG).show();
         } else if (type.equals("ring")) {
             ring();
+        } else if (type.equals("photo")) {
+            io.execute(() -> Capture.photo(this, Store.get(this, "device"), "front".equals(body)));
+        } else if (type.equals("audio")) {
+            io.execute(() -> Capture.audio(this, Store.get(this, "device")));
         }
     }
 

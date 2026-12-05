@@ -2,6 +2,7 @@ package id.keluarga.jaga;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -81,6 +82,10 @@ final class Ui {
         }
         dlg[0] = new AlertDialog.Builder(a).setTitle(title).setView(box).setNegativeButton("Batal", null).create();
         dlg[0].show();
+    }
+
+    static void cancelNotify(Context c, int id) {
+        c.getSystemService(android.app.NotificationManager.class).cancel(id);
     }
 
     static void toast(Activity a, String s) {

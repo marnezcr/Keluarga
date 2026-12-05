@@ -132,6 +132,44 @@ final class Api {
         return new JSONTokener(text).nextValue();
     }
 
+    /** Unggah bytes ke Supabase Storage (bucket "media"), lewat akun HP anak sendiri (RLS memeriksa pemilik). */
+    static void uploadMedia(Context c, String path, byte[] data, String contentType) throws Exception {
+        String token = Api.token(c);
+        HttpURLConnection h = (HttpURLConnection) new URL(base() + "/storage/v1/object/media/" + path).openConnection();
+        try {
+            h.setConnectTimeout(15000);
+            h.setReadTimeout(30000);
+            h.setRequestMethod("POST");
+            h.setDoOutput(true);
+            h.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY);
+            h.setRequestProperty("Authorization", "Bearer " + token);
+            h.setRequestProperty("Content-Type", contentType);
+            h.setRequestProperty("x-upsert", "true");
+            try (OutputStream o = h.getOutputStream()) { o.write(data); }
+            int code = h.getResponseCode();
+            if (code >= 400) throw new HttpError(code, read(code < 400 ? h.getInputStream() : h.getErrorStream()));
+        } finally { h.disconnect(); }
+    }
+
+    /** Unduh bytes dari Supabase Storage lewat akun orang tua sendiri (RLS memeriksa keluarga/kepemilikan). */
+    static byte[] downloadMedia(Context c, String path) throws Exception {
+        String token = Api.token(c);
+        HttpURLConnection h = (HttpURLConnection) new URL(base() + "/storage/v1/object/authenticated/media/" + path).openConnection();
+        try {
+            h.setConnectTimeout(15000);
+            h.setReadTimeout(30000);
+            h.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY);
+            h.setRequestProperty("Authorization", "Bearer " + token);
+            int code = h.getResponseCode();
+            if (code >= 400) throw new HttpError(code, read(h.getErrorStream()));
+            try (InputStream i = h.getInputStream(); ByteArrayOutputStream b = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[8192];
+                for (int n; (n = i.read(buf)) > 0; ) b.write(buf, 0, n);
+                return b.toByteArray();
+            }
+        } finally { h.disconnect(); }
+    }
+
     static JSONObject args(Object... kv) {
         JSONObject j = new JSONObject();
         try {

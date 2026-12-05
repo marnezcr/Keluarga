@@ -15,13 +15,13 @@ import android.widget.LinearLayout;
 final class LockOverlay {
     private final Context c;
     private LinearLayout view;
-    private long pausedUntil;
+    private long dialUntil, graceUntil;
 
     LockOverlay(Context c) { this.c = c; }
 
     void show(boolean wanted, String phone) {
         WindowManager wm = c.getSystemService(WindowManager.class);
-        boolean show = wanted && SystemClock.elapsedRealtime() >= pausedUntil && Settings.canDrawOverlays(c);
+        boolean show = wanted && Settings.canDrawOverlays(c);
         if (!show) {
             if (view != null) { try { wm.removeView(view); } catch (Exception ignored) { } view = null; }
             return;
@@ -45,9 +45,17 @@ final class LockOverlay {
         } catch (Exception ignored) { }
     }
 
+    /** Tombol telepon baru ditekan (45 detik terakhir)? */
+    boolean dialing() { return SystemClock.elapsedRealtime() < dialUntil; }
+
+    /** 3 detik pertama: beri waktu aplikasi telepon muncul. */
+    boolean grace() { return SystemClock.elapsedRealtime() < graceUntil; }
+
     private void dial(String number) {
-        pausedUntil = SystemClock.elapsedRealtime() + 45000;
-        show(false, "");
+        long now = SystemClock.elapsedRealtime();
+        dialUntil = now + 45000;
+        graceUntil = now + 3000;
+        show(false, ""); // layar kunci dibuka hanya untuk aplikasi telepon; ChildService memasangnya lagi bila aplikasi lain yang tampil
         try {
             c.startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
