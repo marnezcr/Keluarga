@@ -152,6 +152,11 @@ public class ChildActivity extends Activity {
         return ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), getPackageName()) == AppOpsManager.MODE_ALLOWED;
     }
 
+    private boolean guardOn() {
+        String s = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return s != null && s.contains(getPackageName()) && s.contains("GuardService");
+    }
+
     private void step(LinearLayout l, boolean done, String label, Runnable action) {
         Ui.button(l, (done ? "✅ " : "⬜ ") + label, () -> {
             try { action.run(); } catch (Exception e) { Ui.toast(this, "Buka lewat Pengaturan HP: " + label); }
@@ -197,6 +202,9 @@ public class ChildActivity extends Activity {
                 "7. Kamera & mikrofon (hanya dipakai bila HP ini tertinggal dan orang tua perlu menemukannya; "
                         + "selalu tampil ikon kamera/mikrofon dan notifikasi saat dipakai)",
                 () -> requestPermissions(new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, 7));
+
+        step(l, guardOn(), "8. Penjaga Pengaturan (Aksesibilitas): mencegah Pengaturan HP dipakai untuk mencopot aplikasi ini",
+                () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
 
         Ui.text(l, "Untuk berhenti dipantau, minta orang tua menghapus perangkat ini dari aplikasinya.", 13);
         Ui.page(this, l);

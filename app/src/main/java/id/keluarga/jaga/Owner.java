@@ -31,6 +31,13 @@ final class Owner {
         }
     }
 
+    /** Matikan/hidupkan status bar (panel notifikasi dan Pengaturan Cepat). Hanya berlaku bila Device Owner. */
+    static void statusBar(Context c, boolean disabled) {
+        DevicePolicyManager d = c.getSystemService(DevicePolicyManager.class);
+        if (!d.isDeviceOwnerApp(c.getPackageName())) return;
+        try { d.setStatusBarDisabled(new ComponentName(c, AdminReceiver.class), disabled); } catch (Exception ignored) { }
+    }
+
     /** Lepas semua perlindungan dan status Device Owner (dipanggil saat orang tua menghapus perangkat). */
     @SuppressWarnings("deprecation")
     static void release(Context c) {
@@ -38,6 +45,7 @@ final class Owner {
         String pkg = c.getPackageName();
         if (!d.isDeviceOwnerApp(pkg)) return;
         ComponentName a = new ComponentName(c, AdminReceiver.class);
+        try { d.setStatusBarDisabled(a, false); } catch (Exception ignored) { }
         try { d.setUninstallBlocked(a, pkg, false); } catch (Exception ignored) { }
         if (Build.VERSION.SDK_INT >= 30) {
             try { d.setUserControlDisabledPackages(a, Collections.emptyList()); } catch (Exception ignored) { }

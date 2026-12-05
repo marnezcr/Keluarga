@@ -55,7 +55,7 @@ create index if not exists locations_dev_at on public.locations(device_id, at de
 create table if not exists public.commands (
   id bigserial primary key,
   device_id uuid not null references public.devices(id) on delete cascade,
-  type text not null check (type in ('ring','message')),
+  type text not null check (type in ('ring','message','photo','audio')),
   body text not null default '',
   done boolean not null default false,
   at timestamptz not null default now()
@@ -274,6 +274,10 @@ begin
   insert into alerts(device_id, kind, body) values (p_id, left(p_kind, 20), left(p_body, 200));
   delete from alerts where device_id = p_id and at < now() - interval '30 days';
 end $$;
+
+-- tabel perintah lama hanya mengizinkan 'ring' dan 'message': izinkan juga 'photo' dan 'audio'
+alter table public.commands drop constraint if exists commands_type_check;
+alter table public.commands add constraint commands_type_check check (type in ('ring','message','photo','audio'));
 
 -- ===== v1.10: foto & rekaman suara jarak jauh (sengaja tidak diam-diam: Android menampilkan ikon
 -- kamera/mikrofon yang tak bisa disembunyikan, dan HP anak menampilkan notifikasi selama proses) =====

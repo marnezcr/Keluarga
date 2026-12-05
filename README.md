@@ -102,7 +102,7 @@ Orang tua: buka nama anak > **Hapus perangkat ini**. Saat HP anak online (paling
 Android tidak mengizinkan aplikasi menghapus dirinya sendiri secara diam-diam, jadi langkah terakhir butuh satu ketukan **OK** di HP anak. Selama belum diketuk, aplikasi sudah tidak aktif sama sekali (tanpa layanan, lokasi, atau kontrol), dan bila dibuka hanya menampilkan layar "Hapus aplikasi ini". Bila HP anak sedang offline, pelepasan baru terjadi saat HP kembali online.
 
 ## Layar kunci dan tombol telepon
-Saat HP dikunci, layar kunci hanya dibuka untuk aplikasi telepon (menelepon orang tua, 112, atau telepon masuk). Begitu anak berpindah ke aplikasi lain, misalnya lewat Recents, layar kunci dipasang lagi dalam ~2 sampai 4 detik. Ini memakai izin **Akses data pemakaian** (langkah 5 di HP anak); tanpa izin itu kunci hanya dilepas selama ada panggilan telepon sungguhan.
+Saat HP dikunci, layar kunci hanya dibuka untuk aplikasi telepon (menelepon orang tua atau telepon masuk; tombol panggilan darurat 112 sudah dihapus dari layar kunci). Begitu anak berpindah ke aplikasi lain, misalnya lewat Recents, layar kunci dipasang lagi dalam ~2 sampai 4 detik. Ini memakai izin **Akses data pemakaian** (langkah 5 di HP anak); tanpa izin itu kunci hanya dilepas selama ada panggilan telepon sungguhan.
 
 ## Foto & rekam suara jarak jauh (menemukan HP yang tertinggal)
 Di layar anak (HP orang tua) ada tiga tombol baru: **Ambil foto (kamera belakang)**, **Ambil foto (kamera depan)**, **Rekam suara 15 detik**. Hasilnya tampil otomatis di HP orang tua begitu HP anak online (±4 detik).
@@ -113,6 +113,11 @@ Ini sengaja **tidak dibuat diam-diam**:
 - HP anak perlu mengaktifkan langkah 7 (Kamera & mikrofon) di layar izin.
 
 Cocok untuk menemukan HP yang tertinggal (lihat sekeliling lewat kamera, atau dengar suara sekitar), bukan untuk memantau diam-diam.
+
+## Pengaturan HP dan Pengaturan Cepat
+- **Penjaga Pengaturan (langkah 8, Aksesibilitas)**: bila anak membuka Pengaturan atau pemasang aplikasi, ia langsung dikembalikan ke layar utama. Saat HP dikunci semua layar Pengaturan ditolak; saat tidak dikunci hanya layar yang menampilkan nama "Jaga Keluarga" (info aplikasi, Admin perangkat, daftar aplikasi). Layanan ini tidak menyimpan atau mengirim isi layar. Di Android 13+ untuk APK di luar Play Store, buka dulu Info aplikasi Jaga Keluarga > menu titik tiga > **Izinkan setelan terbatas**, baru aktifkan di Aksesibilitas.
+- **Device Owner**: selama HP dikunci, status bar dimatikan total (panel notifikasi dan Pengaturan Cepat tidak bisa ditarik), lalu dihidupkan lagi saat dibuka. Tanpa Device Owner Android tidak mengizinkan aplikasi mematikan Pengaturan Cepat; penjaga di atas yang menutup jalan ke Pengaturan.
+- Saat orang tua menghapus perangkat, penjaga ikut nonaktif agar layar "Hapus aplikasi" bisa dipakai.
 
 ## Suara saat dikunci
 Saat HP dikunci, suara yang masih berjalan di latar belakang (YouTube, musik, video) dihentikan: aplikasi mengambil fokus audio, mengirim tombol jeda ke pemutar aktif, dan membisukan suara media bila pemutar mengabaikan jeda. Saat kunci dibuka, volume media dikembalikan seperti semula. Alarm "bunyikan HP" dan panggilan telepon tidak terpengaruh.

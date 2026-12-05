@@ -44,6 +44,7 @@ public class ChildService extends Service implements LocationListener {
     private LocationManager lm;
     private LockOverlay overlay;
     private Foreground fg;
+    private boolean statusBarOff;
     private AudioFocusRequest focus;
     private long lastPause;
     private volatile Location last;
@@ -130,7 +131,7 @@ public class ChildService extends Service implements LocationListener {
                 Store.p(ChildService.this).edit().putBoolean("was_locked", lock).apply();
                 if (lock) lockScreen();
             }
-            // Layar kunci hanya boleh terbuka untuk aplikasi telepon (menelepon orang tua / 112 / telepon masuk).
+            // Layar kunci hanya boleh terbuka untuk aplikasi telepon (menelepon orang tua / telepon masuk).
             // Dulu 45 detik setelah menekan tombol telepon, atau selama mode audio apa pun selain normal, kunci
             // lepas total sehingga anak bisa membuka aplikasi lain lewat Recents. Kini diperiksa aplikasi yang tampil.
             int mode = getSystemService(AudioManager.class).getMode();
@@ -143,6 +144,8 @@ public class ChildService extends Service implements LocationListener {
             }
             overlay.show(lock && !exempt, Store.get(ChildService.this, "phone"));
             quiet(lock);
+            GuardService.locked = lock;
+            if (lock != statusBarOff) { statusBarOff = lock; Owner.statusBar(this, lock); } // Device Owner: tanpa panel notifikasi/Pengaturan Cepat saat dikunci
             h.postDelayed(this, 2000);
         }
     };

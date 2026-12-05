@@ -11,7 +11,7 @@ import android.view.Gravity;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
 
-/** Layar "HP dikunci". Telepon orang tua dan panggilan darurat tetap bisa dipakai. */
+/** Layar "HP dikunci". Hanya telepon ke orang tua yang tersedia. */
 final class LockOverlay {
     private final Context c;
     private LinearLayout view;
@@ -34,7 +34,6 @@ final class LockOverlay {
         t.setTextColor(Color.WHITE);
         t.setGravity(Gravity.CENTER);
         if (!phone.isEmpty()) Ui.button(l, "📞 Telepon orang tua", () -> dial(phone));
-        Ui.button(l, "Panggilan darurat 112", () -> dial("112"));
         Ui.button(l, "⏰ Minta tambahan waktu", () -> ChildActions.requestTime(c));
         Ui.button(l, "🆘 Kirim SOS", () -> ChildActions.sos(c));
         try {

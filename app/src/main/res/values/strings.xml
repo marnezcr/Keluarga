@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guard_desc">Menjaga agar Pengaturan HP tidak dipakai untuk mencopot atau mematikan Jaga Keluarga. Hanya memeriksa apakah layar Pengaturan menampilkan nama aplikasi ini; tidak menyimpan atau mengirim isi layar.</string>
+</resources>
