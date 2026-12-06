@@ -537,8 +537,12 @@ public class ChildService extends Service implements LocationListener {
         return out;
     }
 
+    void stopRing() { try { if (ringtone != null) ringtone.stop(); } catch (Exception ignored) { } }
+
     private void execute(String type, String body) {
         if (stopped) return;
+        // Anak tidak mencentang izin ini di menu izin: aksi benar-benar tidak dijalankan, orang tua diberi tahu
+        if (!ChildActions.allowed(this, type)) { ChildActions.denied(this, type, body); return; }
         if (type.equals("message")) {
             Chat.add(this, "child", false, body);
             Ui.notify(this, (int) (System.currentTimeMillis() % 100000) + 10, "Pesan dari orang tua", body, ChildActivity.class);
@@ -547,6 +551,8 @@ public class ChildService extends Service implements LocationListener {
             ring();
         } else if (type.equals("photo") || type.equals("audio")) {
             startCapture(type, "front".equals(body));
+        } else if (type.equals("screenshot")) {
+            io.execute(() -> Capture.run(getApplicationContext(), "screenshot", false));
         }
     }
 

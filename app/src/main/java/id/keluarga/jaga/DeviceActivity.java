@@ -57,6 +57,8 @@ public class DeviceActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         id = getIntent().getStringExtra("id");
+        final String cleanId = id;
+        Ui.IO.execute(() -> Api.cleanupMedia(getApplicationContext(), cleanId, Api.MEDIA_KEEP_DAYS, Api.MEDIA_KEEP_MAX));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.BG);
@@ -102,12 +104,14 @@ public class DeviceActivity extends Activity {
 
         // Cek kamera / suara (grid 3 kolom)
         LinearLayout cam = Ui.card(l);
-        Ui.cardTitle(cam, "Cek Kamera & Suara");
+        Ui.cardTitle(cam, "Cek Kamera, Suara & Layar");
         Ui.gridRow(cam,
                 Ui.secondary(this, "📷\nFoto belakang", () -> command("photo", "back")),
                 Ui.secondary(this, "🤳\nFoto depan", () -> command("photo", "front")),
                 Ui.secondary(this, "🎤\nRekam 15 dtk", () -> command("audio", "")));
-        Ui.caption(cam, "Ikon kamera/mikrofon dan notifikasi selalu tampil di HP anak saat dipakai.");
+        Ui.gridRow(cam, Ui.secondary(this, "📸\nTangkap layar HP anak", () -> command("screenshot", "")));
+        allowNote = Ui.caption(cam, "Izin dari HP anak: memuat\u2026");
+        Ui.caption(cam, "Ikon kamera/mikrofon dan notifikasi selalu tampil di HP anak saat dipakai. Setelah layar ditangkap, HP anak menampilkan notifikasi. Perlu Android 11+ dan Penjaga (langkah 8) aktif di HP anak. Anak bisa mematikan izin ini di menu izinnya; bila dimatikan, aksinya tidak dijalankan dan Anda diberi notifikasi.");
 
         // Lokasi & aturan
         LinearLayout loc = Ui.card(l);
@@ -178,6 +182,7 @@ public class DeviceActivity extends Activity {
         if (permBtn != null) permBtn.setText(d.optBoolean("perms_hidden", false)
                 ? "👁️ Tampilkan menu izin di HP anak" : "🙈 Sembunyikan menu izin di HP anak");
         checkMedia(d);
+        if (allowNote != null) allowNote.setText(allowText());
         setTitle(d.optString("name"));
         header.title.setText(d.optString("name"));
         if (!d.isNull("lat") && !d.isNull("loc_at")) {
@@ -259,12 +264,19 @@ public class DeviceActivity extends Activity {
     }
 
     private void command(String type, String body) {
+        if (!allowed(type)) { blocked(type, body); return; }
         String label = type.equals("photo") ? "📷 Mengambil foto\u2026 (ikon kamera akan tampil di HP anak)"
                 : type.equals("audio") ? "🎤 Merekam 15 detik\u2026 (ikon mikrofon akan tampil di HP anak)"
+                : type.equals("screenshot") ? "📸 Menangkap layar HP anak\u2026"
                 : "Perintah dikirim";
         Ui.run(this, () -> {
-            Api.rpc(this, "send_command", Api.args("p_id", id, "p_type", type, "p_body", body));
-            if (type.equals("photo") || type.equals("audio")) { mediaBusy = true; Ui.toast(this, label); }
+            try {
+                Api.rpc(this, "send_command", Api.args("p_id", id, "p_type", type, "p_body", body));
+            } catch (Exception e) {
+                if (String.valueOf(e.getMessage()).contains("tidak diizinkan")) { runOnUiThread(() -> { blocked(type, body); refresh(); }); return; }
+                throw e;
+            }
+            if (type.equals("photo") || type.equals("audio") || type.equals("screenshot")) { mediaBusy = true; Ui.toast(this, label); }
             else done(label);
         });
     }
@@ -281,34 +293,164 @@ public class DeviceActivity extends Activity {
         Ui.IO.execute(() -> {
             try {
                 byte[] data = Api.downloadMedia(this, path);
-                runOnUiThread(() -> { if (!isDestroyed()) showMedia(kind, data); });
+                runOnUiThread(() -> { if (!isDestroyed()) showMedia(kind, data, path); });
             } catch (Exception e) {
                 runOnUiThread(() -> Ui.toast(this, "Gagal mengambil media: " + e.getMessage()));
             }
         });
     }
 
-    private void showMedia(String kind, byte[] data) {
-        if ("photo".equals(kind)) {
-            ImageView iv = new ImageView(this);
+    private MediaPlayer player;
+    private TextView allowNote;
+
+    /** Izin dari HP anak (centang di menu izin anak). Bawaan: diizinkan. */
+    private boolean allowed(String type) { return dev == null || dev.optBoolean("allow_" + type, true); }
+
+    private String allowText() {
+        return "Izin dari HP anak: 🔔 Alarm " + (allowed("ring") ? "✅" : "🚫") + " · 📷 Foto " + (allowed("photo") ? "✅" : "🚫")
+                + " · 📸 Layar " + (allowed("screenshot") ? "✅" : "🚫") + " · 🎤 Suara " + (allowed("audio") ? "✅" : "🚫");
+    }
+
+    /** Aksi ditolak anak: tidak dikirim, dan orang tua mendapat notifikasi di HP ini. */
+    private void blocked(String type, String body) {
+        String what = ChildActions.label(type, body);
+        String msg = "🚫 " + what + " tidak diizinkan di HP anak";
+        try {
+            Ui.notify(this, 700 + Math.abs((type + body).hashCode() % 200),
+                    dev == null ? "HP anak" : dev.optString("name"), msg, ParentActivity.class);
+        } catch (Exception ignored) { }
+        Ui.toast(this, msg);
+    }
+
+    private void stopPlayer() {
+        try { if (player != null) { player.release(); } } catch (Exception ignored) { }
+        player = null;
+    }
+
+    /**
+     * Media baru diterima: orang tua memilih 💾 Simpan (lalu salinan cloud dihapus otomatis) atau 🗑 Hapus.
+     * Menutup jendela (tombol kembali / ketuk di luar) SAMA DENGAN Hapus, jadi selalu ada peringatan dulu.
+     * Apa pun pilihannya, salinan di cloud tidak dibiarkan menumpuk.
+     */
+    private void showMedia(String kind, byte[] data, String path) {
+        AlertDialog.Builder b = new AlertDialog.Builder(this);
+        File tmp = null;
+        if ("photo".equals(kind) || "screenshot".equals(kind)) {
+            boolean shot = "screenshot".equals(kind);
             android.graphics.Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
-            if (bmp == null) { Ui.toast(this, "Foto diterima tetapi tidak bisa dibaca"); return; }
+            if (bmp == null) {
+                Ui.toast(this, (shot ? "Tangkapan layar" : "Foto") + " diterima tetapi tidak bisa dibaca");
+                Ui.IO.execute(() -> { try { Api.deleteMedia(this, path); } catch (Exception ignored) { } });
+                return;
+            }
+            ImageView iv = new ImageView(this);
             iv.setImageBitmap(bmp);
             iv.setAdjustViewBounds(true);
-            new AlertDialog.Builder(this).setTitle("Foto dari HP anak").setView(iv)
-                    .setPositiveButton("Tutup", null).show();
+            android.view.View body = iv;
+            if (shot) { android.widget.ScrollView sv = new android.widget.ScrollView(this); sv.addView(iv); body = sv; }
+            b.setTitle(shot ? "Layar HP anak" : "Foto dari HP anak").setView(body);
         } else if ("audio".equals(kind)) {
             try {
-                File f = File.createTempFile("jaga_play", ".m4a", getCacheDir());
-                try (FileOutputStream o = new FileOutputStream(f)) { o.write(data); }
-                MediaPlayer mp = new MediaPlayer();
-                mp.setDataSource(f.getAbsolutePath());
-                mp.setOnCompletionListener(MediaPlayer::release);
-                mp.prepare();
-                mp.start();
-                Ui.toast(this, "🔊 Memutar rekaman suara\u2026");
+                tmp = File.createTempFile("jaga_play", ".m4a", getCacheDir());
+                try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(data); }
+                playFile(tmp);
             } catch (Exception e) { Ui.toast(this, "Gagal memutar: " + e.getMessage()); }
-        }
+            b.setTitle("🎤 Rekaman suara HP anak").setMessage("Rekaman 15 detik sedang diputar.")
+                    .setNeutralButton("▶ Putar ulang", null);
+        } else return;
+        final File play = tmp;
+        b.setPositiveButton("💾 Simpan", (d, w) -> saveMedia(kind, data, path))
+         .setNegativeButton("🗑 Hapus", (d, w) -> confirmDelete(kind, data, path))
+         .setOnCancelListener(d -> confirmDelete(kind, data, path)); // kembali / ketuk di luar = hapus
+        AlertDialog dlg = b.create();
+        dlg.setOnDismissListener(d -> { stopPlayer(); if (play != null) play.delete(); });
+        dlg.show();
+        if (play != null) dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> playFile(play)); // tidak menutup dialog
+    }
+
+    /** Peringatan sebelum menghapus. Batal (atau kembali) menampilkan lagi media agar tidak hilang tanpa sengaja. */
+    private void confirmDelete(String kind, byte[] data, String path) {
+        if (isDestroyed() || isFinishing()) { deleteCloud(path); return; }
+        new AlertDialog.Builder(this).setTitle("Hapus media ini?")
+                .setMessage("Media belum disimpan di HP ini. Jika dihapus, salinannya di cloud hilang permanen dan tidak bisa dilihat lagi.")
+                .setPositiveButton("Hapus", (d, w) -> deleteCloud(path))
+                .setNegativeButton("Batal", (d, w) -> showMedia(kind, data, path))
+                .setOnCancelListener(d -> showMedia(kind, data, path))
+                .show();
+    }
+
+    private void deleteCloud(String path) {
+        Ui.IO.execute(() -> {
+            try {
+                Api.deleteMedia(this, path);
+                runOnUiThread(() -> Ui.toast(this, "🗑 Media dihapus dari cloud"));
+            } catch (Exception e) {
+                runOnUiThread(() -> Ui.toast(this, "Salinan cloud belum terhapus (jalankan ulang schema.sql); akan dibersihkan otomatis nanti"));
+            }
+        });
+    }
+
+    private void playFile(File f) {
+        try {
+            stopPlayer();
+            MediaPlayer mp = new MediaPlayer();
+            mp.setDataSource(f.getAbsolutePath());
+            mp.setOnCompletionListener(m -> { if (player == m) stopPlayer(); else m.release(); });
+            mp.prepare();
+            mp.start();
+            player = mp;
+            Ui.toast(this, "🔊 Memutar rekaman suara\u2026");
+        } catch (Exception e) { Ui.toast(this, "Gagal memutar: " + e.getMessage()); }
+    }
+
+    /**
+     * Simpan media ke HP orang tua (Galeri/Pictures/NESTLY atau Musik/NESTLY), lalu hapus salinannya di cloud (Supabase Storage).
+     * Salinan cloud baru dihapus SETELAH berkas tersimpan; bila gagal menyimpan, cloud tidak disentuh.
+     */
+    private void saveMedia(String kind, byte[] data, String path) {
+        final boolean audio = "audio".equals(kind);
+        Ui.IO.execute(() -> {
+            String where;
+            try {
+                String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+                String name = "NESTLY_" + (audio ? "suara" : "screenshot".equals(kind) ? "layar" : "foto") + "_" + stamp + (audio ? ".m4a" : ".jpg");
+                String mime = audio ? "audio/mp4" : "image/jpeg";
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    android.content.ContentValues v = new android.content.ContentValues();
+                    v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+                    v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                            (audio ? android.os.Environment.DIRECTORY_MUSIC : android.os.Environment.DIRECTORY_PICTURES) + "/NESTLY");
+                    v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+                    Uri col = audio ? android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                            : android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                    Uri u = getContentResolver().insert(col, v);
+                    if (u == null) throw new java.io.IOException("tidak bisa membuat berkas");
+                    try (java.io.OutputStream o = getContentResolver().openOutputStream(u)) { o.write(data); }
+                    v.clear();
+                    v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+                    getContentResolver().update(u, v, null, null);
+                    where = (audio ? "Musik" : "Galeri") + " > NESTLY";
+                } else {
+                    File dir = getExternalFilesDir(audio ? android.os.Environment.DIRECTORY_MUSIC : android.os.Environment.DIRECTORY_PICTURES);
+                    if (dir == null) dir = getFilesDir();
+                    dir.mkdirs();
+                    File f = new File(dir, name);
+                    try (FileOutputStream o = new FileOutputStream(f)) { o.write(data); }
+                    where = f.getAbsolutePath();
+                }
+            } catch (Exception e) {
+                runOnUiThread(() -> Ui.toast(this, "Gagal menyimpan: " + e.getMessage() + " (salinan cloud tidak dihapus)"));
+                return;
+            }
+            final String loc = where;
+            try {
+                Api.deleteMedia(this, path);
+                runOnUiThread(() -> Ui.toast(this, "💾 Tersimpan di " + loc + ". Salinan di cloud sudah dihapus."));
+            } catch (Exception e) {
+                runOnUiThread(() -> Ui.toast(this, "💾 Tersimpan di " + loc + ", tetapi salinan cloud belum terhapus. Jalankan ulang schema.sql di Supabase."));
+            }
+        });
     }
 
     private void message() {

@@ -19,13 +19,15 @@ public class GuardService extends AccessibilityService {
     static volatile String activePkg = "";
     static volatile java.util.Set<String> allowedPkgs = new java.util.HashSet<>();
     static volatile long graceUntil;
+    static volatile GuardService inst;
     private long lastBounce;
     private String label = "NESTLY";
 
-    @Override public boolean onUnbind(android.content.Intent i) { connected = false; return super.onUnbind(i); }
+    @Override public boolean onUnbind(android.content.Intent i) { connected = false; if (inst == this) inst = null; return super.onUnbind(i); }
 
     @Override protected void onServiceConnected() {
         connected = true;
+        inst = this;
         try { label = String.valueOf(getApplicationInfo().loadLabel(getPackageManager())); } catch (Exception ignored) { }
     }
 
@@ -73,6 +75,60 @@ public class GuardService extends AccessibilityService {
             lastBounce = now;
             performGlobalAction(GLOBAL_ACTION_HOME);
         }
+    }
+
+    /**
+     * Tangkapan layar (Android 11+) atas permintaan orang tua, lewat layanan Aksesibilitas (tanpa dialog rekam layar).
+     * Memblokir sampai selesai (maks. 8 detik): panggil dari thread latar.
+     * @param err diisi alasan gagal bila hasilnya null
+     * @return JPEG (sisi terpanjang maks. 1280 px) atau null
+     */
+    byte[] takeJpeg(String[] err) {
+        if (android.os.Build.VERSION.SDK_INT < 30) { err[0] = "butuh Android 11 atau lebih baru di HP anak"; return null; }
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final byte[][] out = new byte[1][];
+        final java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            takeScreenshot(android.view.Display.DEFAULT_DISPLAY, ex, new AccessibilityService.TakeScreenshotCallback() {
+                @Override public void onSuccess(AccessibilityService.ScreenshotResult r) {
+                    android.hardware.HardwareBuffer hb = null;
+                    try {
+                        hb = r.getHardwareBuffer();
+                        android.graphics.Bitmap hw = android.graphics.Bitmap.wrapHardwareBuffer(hb, r.getColorSpace());
+                        if (hw == null) { err[0] = "gambar layar kosong"; return; }
+                        android.graphics.Bitmap bmp = hw.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+                        hw.recycle();
+                        int mx = Math.max(bmp.getWidth(), bmp.getHeight());
+                        if (mx > 1280) {
+                            float k = 1280f / mx;
+                            bmp = android.graphics.Bitmap.createScaledBitmap(bmp, Math.round(bmp.getWidth() * k), Math.round(bmp.getHeight() * k), true);
+                        }
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, bo);
+                        out[0] = bo.toByteArray();
+                    } catch (Throwable t) {
+                        err[0] = "olah gambar: " + t.getClass().getSimpleName() + " " + t.getMessage();
+                    } finally {
+                        try { if (hb != null) hb.close(); } catch (Throwable ignored) { }
+                        done.countDown();
+                    }
+                }
+                @Override public void onFailure(int code) {
+                    switch (code) {
+                        case 2: err[0] = "izin tangkap layar belum aktif: matikan lalu nyalakan lagi Penjaga (Aksesibilitas, langkah 8) di HP anak"; break;
+                        case 3: err[0] = "terlalu sering, coba lagi sebentar"; break;
+                        case 5: case 6: err[0] = "layar ini tidak bisa ditangkap (aplikasi terlindungi)"; break;
+                        default: err[0] = "sistem menolak tangkapan layar (kode " + code + ")";
+                    }
+                    done.countDown();
+                }
+            });
+            if (!done.await(8, java.util.concurrent.TimeUnit.SECONDS)) { err[0] = "waktu habis"; return null; }
+            return out[0];
+        } catch (Throwable t) {
+            err[0] = t.getClass().getSimpleName() + ": " + t.getMessage();
+            return null;
+        } finally { ex.shutdown(); }
     }
 
     @Override public void onInterrupt() { }

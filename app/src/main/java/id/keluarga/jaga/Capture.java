@@ -37,12 +37,13 @@ final class Capture {
     static void run(Context c, String kind, boolean front) {
         String dev = Store.get(c, "device");
         if (dev.isEmpty()) return;
+        if (!ChildActions.allowed(c, kind)) { ChildActions.denied(c, kind, front ? "front" : "back"); return; }
         String err;
-        try { err = "photo".equals(kind) ? photo(c, dev, front) : audio(c, dev); }
+        try { err = "photo".equals(kind) ? photo(c, dev, front) : "screenshot".equals(kind) ? screenshot(c, dev) : audio(c, dev); }
         catch (Throwable t) { err = t.getClass().getSimpleName() + ": " + t.getMessage(); }
         if (err != null) {
             try { Api.rpc(c, "add_alert", Api.args("p_id", dev, "p_kind", "media_gagal",
-                    "p_body", ("photo".equals(kind) ? "📷 Foto gagal: " : "🎤 Rekaman gagal: ") + err)); }
+                    "p_body", ("photo".equals(kind) ? "📷 Foto gagal: " : "screenshot".equals(kind) ? "📸 Tangkap layar gagal: " : "🎤 Rekaman gagal: ") + err)); }
             catch (Exception ignored) { }
         }
     }
@@ -151,6 +152,26 @@ final class Capture {
         }
     }
 
+    /**
+     * Tangkapan layar atas permintaan orang tua (Penjaga/Aksesibilitas). Tidak diam-diam: setelah layar ditangkap,
+     * HP anak menampilkan notifikasi bahwa orang tua baru saja melihat layarnya (notifikasi baru muncul SESUDAH
+     * pengambilan agar tidak ikut tertangkap). @return null bila berhasil, selain itu alasan gagal
+     */
+    static String screenshot(Context c, String deviceId) {
+        GuardService g = GuardService.inst;
+        if (g == null) return "Penjaga (Aksesibilitas, langkah 8) belum aktif di HP anak";
+        try {
+            String[] err = new String[1];
+            byte[] jpg = g.takeJpeg(err);
+            if (jpg == null) return err[0] != null ? err[0] : "tidak ada gambar";
+            upload(c, deviceId, "screenshot", jpg, "jpg", "image/jpeg");
+            Ui.notify(c, 9, "📸 Layar dilihat orang tua", "Orang tua baru saja mengambil tangkapan layar HP ini.", ChildActivity.class);
+            return null;
+        } catch (Exception e) {
+            return e.getClass().getSimpleName() + ": " + e.getMessage();
+        }
+    }
+
     /** @return null bila berhasil, selain itu alasan gagal */
     static String audio(Context c, String deviceId) {
         if (!has(c, Manifest.permission.RECORD_AUDIO)) return "izin Mikrofon belum diberikan di HP anak (langkah 7)";
@@ -194,5 +215,6 @@ final class Capture {
         String path = deviceId + "/" + kind + "_" + System.currentTimeMillis() + "." + ext;
         Api.uploadMedia(c, path, data, contentType);
         Api.rpc(c, "report_media", Api.args("p_id", deviceId, "p_kind", kind, "p_path", path));
+        Api.cleanupMedia(c, deviceId, Api.MEDIA_KEEP_DAYS, Api.MEDIA_KEEP_MAX); // buang media lama yang tidak pernah disimpan
     }
 }

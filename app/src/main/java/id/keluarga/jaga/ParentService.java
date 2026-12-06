@@ -30,7 +30,8 @@ public class ParentService extends Service {
         return START_STICKY;
     }
 
-    private long lastChat, lastOffline;
+    private long lastChat, lastOffline, lastClean;
+    private static final long CLEAN_EVERY_MS = 6 * 3600_000L; // bersihkan media lama di cloud tiap 6 jam
     private static final long CHAT_EVERY_MS = 60_000L;     // chat keluarga: cukup tiap 1 menit
     private static final long OFFLINE_EVERY_MS = 300_000L; // batas "tidak aktif" 30 menit, jadi cek tiap 5 menit sudah cukup
 
@@ -58,6 +59,14 @@ public class ParentService extends Service {
         if (lastOffline == 0 || now - lastOffline >= OFFLINE_EVERY_MS) {
             lastOffline = now;
             checkOffline();
+        }
+        if (lastClean == 0 || now - lastClean >= CLEAN_EVERY_MS) {
+            lastClean = now;
+            try {
+                JSONArray devs = (JSONArray) Api.rpc(this, "list_devices", null);
+                for (int i = 0; i < devs.length(); i++)
+                    Api.cleanupMedia(this, devs.getJSONObject(i).getString("id"), Api.MEDIA_KEEP_DAYS, Api.MEDIA_KEEP_MAX);
+            } catch (Exception ignored) { }
         }
     }
 

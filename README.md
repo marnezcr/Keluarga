@@ -196,3 +196,38 @@ Saat HP dikunci, suara yang masih berjalan di latar belakang (YouTube, musik, vi
 - Tidak ada wake lock permanen: CPU dibangunkan alarm tiap siklus dan wake lock hanya selama sinkronisasi. Bila perintah orang tua terasa telat, ubah `KEEP_AWAKE = true` di `ChildService.java`.
 - Satu panggilan `child_sync` menggantikan 3 panggilan (jalankan ulang `supabase/schema.sql`; tanpa itu aplikasi otomatis memakai 3 panggilan lama).
 - Koneksi HTTPS dipakai ulang (tanpa `disconnect()`), chat keluarga dicek tiap 60 detik, HP orang tua mengecek status offline tiap 5 menit.
+
+### Tangkap layar HP anak (v1.26)
+Di layar anak (HP orang tua), kartu **Cek Kamera, Suara & Layar** punya tombol **📸 Tangkap layar HP anak**. Hasilnya tampil di HP orang tua dalam ±4 detik, dalam jendela yang bisa digulir.
+- Memakai layanan **Penjaga (langkah 8, Aksesibilitas)** di HP anak, jadi tanpa dialog rekam layar. Perlu **Android 11+** di HP anak.
+- **Tidak diam-diam**: begitu layar ditangkap, HP anak menampilkan notifikasi "📸 Layar dilihat orang tua". Notifikasi muncul sesudah pengambilan agar tidak ikut tertangkap.
+- **Setelah memperbarui dari versi lama**: matikan lalu nyalakan lagi Penjaga di Aksesibilitas HP anak (izin tangkap layar baru ada di versi ini), dan jalankan ulang `supabase/schema.sql`.
+- Aplikasi yang melarang tangkapan layar (mis. aplikasi perbankan) tampil hitam atau ditolak sistem; orang tua diberi tahu alasannya lewat peringatan.
+- Hasil dikecilkan (sisi terpanjang 1280 px, JPEG) agar hemat kuota.
+
+### Simpan media ke HP orang tua (v1.26)
+Jendela foto, tangkapan layar, dan rekaman suara di HP orang tua punya tombol **💾 Simpan** (rekaman juga bisa **▶ Putar ulang**).
+- Foto dan tangkapan layar masuk ke **Galeri > NESTLY** (`Pictures/NESTLY`), rekaman ke **Musik > NESTLY** (`Music/NESTLY`). Di Android 9 ke bawah berkas disimpan di folder data aplikasi.
+- Setelah berhasil tersimpan, salinan di cloud (Supabase Storage) **dihapus otomatis**. Bila gagal menyimpan, cloud tidak disentuh.
+- Media yang tidak disimpan dibersihkan otomatis dari cloud (lihat bagian berikutnya). Perlu menjalankan ulang `supabase/schema.sql` (ada kebijakan hapus baru); tanpa itu penghapusan cloud gagal dan Anda diberi tahu.
+- Dalam satu keluarga, bila orang tua pertama menyimpan, media itu hilang dari cloud sehingga orang tua kedua tidak bisa mengunduhnya lagi.
+
+### Pembersih cloud otomatis (v1.26)
+Media (foto, tangkapan layar, rekaman) yang tidak pernah disimpan tidak menumpuk di Supabase Storage: tiap HP anak hanya menyimpan **maks. 3 hari** dan **maks. 30 berkas** terbaru di cloud; yang lebih lama atau berlebih dihapus.
+- Pembersihan berjalan sendiri: (1) HP anak sesudah setiap unggahan, (2) HP orang tua saat layar anak dibuka, (3) layanan latar HP orang tua tiap 6 jam.
+- Mengubah batas: konstanta `MEDIA_KEEP_DAYS` dan `MEDIA_KEEP_MAX` di `Api.java`.
+- Memakai kebijakan hapus di `schema.sql` (jalankan ulang). Berkas dihapus lewat API Storage, bukan SQL, sehingga ruang penyimpanan benar-benar kembali.
+
+### Simpan atau hapus saat media diterima (v1.26)
+Saat foto, tangkapan layar, atau rekaman suara diterima, jendelanya punya dua pilihan: **💾 Simpan** (disimpan ke HP, lalu salinan cloud dihapus otomatis) dan **🗑 Hapus**.
+- **Hapus**, tombol **kembali**, atau mengetuk di luar jendela dianggap sama: muncul peringatan "Hapus media ini?". **Hapus** menghapus salinan cloud permanen; **Batal** menampilkan media lagi.
+- Jadi setiap media yang diterima berakhir dengan salah satu: tersimpan di HP orang tua + cloud dihapus, atau cloud dihapus. Tidak ada yang menumpuk.
+- Bila penyimpanan ke HP gagal, cloud tidak dihapus supaya media tidak hilang; pembersih otomatis (3 hari / 30 berkas) tetap berlaku sebagai cadangan, termasuk bila aplikasi ditutup paksa atau layar anak ditinggalkan saat jendela masih terbuka.
+
+### Izin aksi jarak jauh di HP anak (v1.26)
+Di menu izin HP anak (kartu **Izin aplikasi**, di bawah langkah 8) ada empat kotak centang: **🔔 Izin alarm**, **📷 Izin ambil foto**, **📸 Izin tangkapan layar**, **🎤 Izin rekam suara**. Bawaan: semuanya dicentang.
+- **Tidak dicentang = benar-benar berhenti.** HP anak tidak menjalankan aksi itu (alarm yang sedang berbunyi ikut dihentikan), dan server juga menolak perintahnya (`send_command`).
+- **Orang tua diberi tahu.** Saat tombol Foto/Kamera/Rekam suara/Tangkap layar/Alarm ditekan padahal tidak diizinkan, aksi tidak dikirim dan muncul **notifikasi di HP orang tua** ("🚫 ... tidak diizinkan di HP anak"). Bila anak mencabut atau memberi izin, orang tua juga mendapat peringatan.
+- Di layar anak (HP orang tua), kartu **Cek Kamera, Suara & Layar** menampilkan status izin: ✅ diizinkan, 🚫 tidak.
+- **Disembunyikan/ditampilkan orang tua**: kotak centang ini bagian dari menu izin, jadi tombol **🙈 Sembunyikan / 👁️ Tampilkan menu izin di HP anak** di aplikasi orang tua mengaturnya sekaligus. Saat disembunyikan, pilihan terakhir tetap berlaku.
+- Jalankan ulang `supabase/schema.sql` (kolom `allow_*`, fungsi `set_remote_allow`, dan `send_command` yang baru).

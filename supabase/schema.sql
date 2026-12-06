@@ -802,3 +802,65 @@ end $$;
 
 revoke all on function public.child_sync(uuid, double precision, double precision, real, int, int, boolean, boolean, boolean, jsonb) from public, anon, authenticated;
 grant execute on function public.child_sync(uuid, double precision, double precision, real, int, int, boolean, boolean, boolean, jsonb) to authenticated;
+
+
+-- ===== v1.26: tangkap layar HP anak atas permintaan orang tua (lewat Aksesibilitas; HP anak menampilkan notifikasi) =====
+alter table public.commands drop constraint if exists commands_type_check;
+alter table public.commands add constraint commands_type_check check (type in ('ring','message','photo','audio','screenshot'));
+
+create or replace function public.report_media(p_id uuid, p_kind text, p_path text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _is_child(p_id);
+  if p_kind not in ('photo', 'audio', 'screenshot') then raise exception 'jenis media tidak dikenal'; end if;
+  update devices set last_media_kind = p_kind, last_media_path = p_path, last_media_at = now() where id = p_id;
+  insert into alerts(device_id, kind, body) values (p_id, p_kind,
+    case when p_kind = 'photo' then '📷 Foto baru dari HP anak'
+         when p_kind = 'screenshot' then '📸 Tangkapan layar baru dari HP anak'
+         else '🎤 Rekaman suara baru dari HP anak' end);
+end $$;
+
+revoke all on function public.report_media(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.report_media(uuid, text, text) to authenticated;
+
+
+-- ===== v1.26: orang tua boleh menghapus media keluarganya (dipakai otomatis setelah media disimpan ke HP orang tua) =====
+drop policy if exists "jaga: keluarga hapus media" on storage.objects;
+create policy "jaga: keluarga hapus media" on storage.objects for delete to authenticated
+  using (bucket_id = 'media' and public.media_can_read((storage.foldername(name))[1]));
+
+
+-- ===== v1.26: izin aksi jarak jauh dari HP anak (alarm, foto, tangkapan layar, rekam suara) =====
+-- Anak mencentang/mencabut di menu izin HP anak (ikut disembunyikan/ditampilkan orang tua bersama menu izin).
+-- Bila dicabut: send_command menolak di server, dan HP anak sendiri juga tidak menjalankannya.
+alter table public.devices add column if not exists allow_ring boolean not null default true;
+alter table public.devices add column if not exists allow_photo boolean not null default true;
+alter table public.devices add column if not exists allow_screenshot boolean not null default true;
+alter table public.devices add column if not exists allow_audio boolean not null default true;
+
+create or replace function public.set_remote_allow(p_id uuid, p_ring boolean, p_photo boolean, p_screenshot boolean, p_audio boolean)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform _is_child(p_id);
+  update devices set allow_ring = p_ring, allow_photo = p_photo, allow_screenshot = p_screenshot, allow_audio = p_audio
+    where id = p_id;
+end $$;
+
+revoke all on function public.set_remote_allow(uuid, boolean, boolean, boolean, boolean) from public, anon, authenticated;
+grant execute on function public.set_remote_allow(uuid, boolean, boolean, boolean, boolean) to authenticated;
+
+create or replace function public.send_command(p_id uuid, p_type text, p_body text) returns void
+language plpgsql security definer set search_path = public as $$
+declare d devices%rowtype;
+begin
+  perform _is_parent(p_id);
+  select * into d from devices where id = p_id;
+  if (p_type = 'ring' and not d.allow_ring) or (p_type = 'photo' and not d.allow_photo)
+     or (p_type = 'screenshot' and not d.allow_screenshot) or (p_type = 'audio' and not d.allow_audio) then
+    raise exception 'tidak diizinkan di HP anak';
+  end if;
+  insert into commands(device_id, type, body) values (p_id, p_type, left(coalesce(p_body, ''), 300));
+end $$;
+
+revoke all on function public.send_command(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.send_command(uuid, text, text) to authenticated;

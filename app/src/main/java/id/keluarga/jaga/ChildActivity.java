@@ -189,6 +189,24 @@ public class ChildActivity extends Activity {
                 (text, ok) -> ChildActions.message(this, text, ok));
     }
 
+    private void allowRow(LinearLayout l, String type, String label) {
+        Ui.checkRow(l, ChildActions.allowed(this, type), label, null, () -> toggleAllow(type, label));
+    }
+
+    private void toggleAllow(String type, String label) {
+        boolean now = !ChildActions.allowed(this, type);
+        Store.p(this).edit().putBoolean("allow_" + type, now).apply();
+        if (!now && type.equals("ring") && ChildService.inst != null) ChildService.inst.stopRing(); // alarm yang sedang bunyi ikut berhenti
+        home();
+        Ui.IO.execute(() -> {
+            try {
+                ChildActions.pushAllow(this);
+                Api.rpc(this, "add_alert", Api.args("p_id", Store.get(this, "device"), "p_kind", "izin",
+                        "p_body", (now ? "✅ Anak mengizinkan: " : "🚫 Anak mematikan izin: ") + label.substring(3)));
+            } catch (Exception ignored) { } // offline: disinkronkan lagi saat menu izin dibuka
+        });
+    }
+
     private void hidePerms() {
         new android.app.AlertDialog.Builder(this).setTitle("Sembunyikan menu izin?")
                 .setMessage("Menu izin akan hilang dari layar ini. Hanya orang tua yang bisa menampilkannya lagi dari aplikasi mereka.")
@@ -208,7 +226,16 @@ public class ChildActivity extends Activity {
             try {
                 Object o = Api.rpc(this, "get_device", Api.args("p_id", Store.get(this, "device")));
                 if (!(o instanceof org.json.JSONObject)) return;
-                boolean srv = ((org.json.JSONObject) o).optBoolean("perms_hidden", false);
+                org.json.JSONObject dj = (org.json.JSONObject) o;
+                boolean push = false;
+                for (String t : ChildActions.REMOTE) {
+                    String k = "allow_" + t;
+                    boolean sv = dj.optBoolean(k, true);
+                    if (!Store.p(this).contains(k)) Store.p(this).edit().putBoolean(k, sv).apply();
+                    else if (Store.p(this).getBoolean(k, true) != sv) push = true;
+                }
+                if (push) { try { ChildActions.pushAllow(this); } catch (Exception ignored) { } }
+                boolean srv = dj.optBoolean("perms_hidden", false);
                 if (srv != Store.p(this).getBoolean("perms_hidden", false)) {
                     Store.p(this).edit().putBoolean("perms_hidden", srv).apply();
                     runOnUiThread(() -> { if (!isDestroyed()) home(); });
@@ -321,6 +348,13 @@ public class ChildActivity extends Activity {
                         Ui.toast(this, "Sudah aktif ✅. Layar Aksesibilitas memang langsung ditutup oleh penjaga; untuk mematikannya, orang tua melepas perangkat ini dari aplikasi orang tua.");
                     } else startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
                 });
+
+        // Izin untuk orang tua: dicentang = boleh; tidak dicentang = aksi itu benar-benar berhenti di HP ini
+        Ui.caption(perms, "Izinkan orang tua melakukan ini dari jauh. Bila tidak dicentang, aksinya tidak dijalankan di HP ini dan orang tua diberi tahu.");
+        allowRow(perms, "ring", "🔔 Izin alarm");
+        allowRow(perms, "photo", "📷 Izin ambil foto");
+        allowRow(perms, "screenshot", "📸 Izin tangkapan layar");
+        allowRow(perms, "audio", "🎤 Izin rekam suara");
 
         Ui.primaryButton(perms, "💾 Simpan & sembunyikan menu izin", this::hidePerms);
         Ui.caption(l, "Untuk berhenti dipantau, minta orang tua menghapus perangkat ini dari aplikasinya.");

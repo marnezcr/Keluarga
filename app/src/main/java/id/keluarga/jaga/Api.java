@@ -172,6 +172,73 @@ final class Api {
         } finally { h.disconnect(); }
     }
 
+    /** Hapus berkas dari Supabase Storage (bucket "media") lewat akun orang tua; dipakai setelah media disimpan ke HP. */
+    static void deleteMedia(Context c, String path) throws Exception {
+        String token = Api.token(c);
+        HttpURLConnection h = (HttpURLConnection) new URL(base() + "/storage/v1/object/media/" + path).openConnection();
+        try {
+            h.setConnectTimeout(15000);
+            h.setReadTimeout(30000);
+            h.setRequestMethod("DELETE");
+            h.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY);
+            h.setRequestProperty("Authorization", "Bearer " + token);
+            int code = h.getResponseCode();
+            if (code >= 400) throw new HttpError(code, read(h.getErrorStream()));
+        } finally { h.disconnect(); }
+    }
+
+    /** Batas pembersihan media di cloud: simpan paling lama KEEP_DAYS hari dan paling banyak KEEP_MAX berkas per HP anak. */
+    static final int MEDIA_KEEP_DAYS = 3, MEDIA_KEEP_MAX = 30;
+
+    /**
+     * Bersihkan media lama di folder satu perangkat (Supabase Storage): hapus yang lebih tua dari keepDays hari
+     * dan kelebihan di atas keepMax berkas terbaru. Dijalankan sebagai usaha terbaik: kegagalan diabaikan.
+     * Panggil dari thread latar. @return jumlah berkas yang dihapus
+     */
+    static int cleanupMedia(Context c, String deviceId, int keepDays, int keepMax) {
+        int removed = 0;
+        try {
+            String token = Api.token(c);
+            HttpURLConnection h = (HttpURLConnection) new URL(base() + "/storage/v1/object/list/media").openConnection();
+            String text;
+            try {
+                h.setConnectTimeout(15000);
+                h.setReadTimeout(30000);
+                h.setRequestMethod("POST");
+                h.setDoOutput(true);
+                h.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY);
+                h.setRequestProperty("Authorization", "Bearer " + token);
+                h.setRequestProperty("Content-Type", "application/json");
+                String body = new JSONObject().put("prefix", deviceId).put("limit", 200).put("offset", 0)
+                        .put("sortBy", new JSONObject().put("column", "created_at").put("order", "asc")).toString();
+                try (OutputStream o = h.getOutputStream()) { o.write(body.getBytes("UTF-8")); }
+                int code = h.getResponseCode();
+                if (code >= 400) return 0;
+                text = read(h.getInputStream());
+            } finally { h.disconnect(); }
+            org.json.JSONArray arr = new org.json.JSONArray(text);
+            java.util.List<String> names = new java.util.ArrayList<>();
+            java.util.List<Long> times = new java.util.ArrayList<>();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                String n = o.optString("name");
+                if (n.isEmpty() || n.startsWith(".") || o.isNull("id")) continue; // lewati penanda folder
+                long t = 0;
+                try { t = java.time.OffsetDateTime.parse(o.optString("created_at")).toInstant().toEpochMilli(); } catch (Exception ignored) { }
+                names.add(n); times.add(t);
+            }
+            long cutoff = System.currentTimeMillis() - keepDays * 86400000L;
+            int excess = names.size() - keepMax;
+            for (int i = 0; i < names.size() && removed < 50; i++) {
+                boolean old = times.get(i) > 0 && times.get(i) < cutoff;
+                if (old || i < excess) {
+                    try { deleteMedia(c, deviceId + "/" + names.get(i)); removed++; } catch (Exception ignored) { }
+                }
+            }
+        } catch (Exception ignored) { }
+        return removed;
+    }
+
     static JSONObject args(Object... kv) {
         JSONObject j = new JSONObject();
         try {
