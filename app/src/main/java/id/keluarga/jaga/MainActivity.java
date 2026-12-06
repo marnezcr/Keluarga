@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
                 + "Hapus aplikasi ini: ketuk tombol di bawah, lalu pilih OK pada layar konfirmasi Android.");
         Ui.dangerButton(card, "🗑 Hapus aplikasi ini", () -> Uninstall.prompt(this));
         Ui.secondaryButton(card, "Pakai lagi (pasang ke orang tua)", () -> { Store.p(this).edit().remove("released").apply(); chooseRole(); });
-        Ui.screen(this, "Pemantauan dihentikan", "Jaga Keluarga", null, l);
+        Ui.screen(this, "Pemantauan dihentikan", "NESTLY", null, l);
         Uninstall.prompt(this);
     }
 
@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
             Ui.cardTitle(card, "⚠️ Belum dikonfigurasi");
             TextView m = Ui.body(card, "APK ini dibuat tanpa konfigurasi. Isi GitHub Secrets lalu build ulang (lihat README).");
             m.setTextColor(Ui.WARN_TEXT);
-            Ui.screen(this, "Jaga Keluarga", "Lindungi dan temani keluarga", null, l);
+            Ui.screen(this, "NESTLY", "Lindungi dan temani keluarga", null, l);
             return;
         }
         TextView hero = Ui.iconCircle(this, "🛡️", 72, Ui.TEAL_SOFT);
@@ -58,7 +58,7 @@ public class MainActivity extends Activity {
         Ui.add(l, q);
         Ui.actionCard(l, "👨‍👩‍👧", "Saya Orang Tua", "Pantau lokasi, kunci HP, dan kelola anak", this::login);
         Ui.actionCard(l, "📱", "Ini HP Anak", "Pasangkan HP ini ke HP orang tua", () -> go(ChildActivity.class));
-        Ui.screen(this, "Jaga Keluarga", "Lindungi dan temani keluarga", null, l);
+        Ui.screen(this, "NESTLY", "Lindungi dan temani keluarga", null, l);
     }
 
     private void login() {
@@ -70,7 +70,7 @@ public class MainActivity extends Activity {
         Ui.primaryButton(card, "Masuk", () -> auth(email, pass, false));
         Ui.secondaryButton(card, "Daftar akun baru", () -> auth(email, pass, true));
         Ui.caption(l, "Satu akun untuk semua orang tua di keluarga Anda.");
-        Ui.screen(this, "Akun Orang Tua", "Jaga Keluarga", this::chooseRole, l);
+        Ui.screen(this, "Akun Orang Tua", "NESTLY", this::chooseRole, l);
     }
 
     private void auth(EditText email, EditText pass, boolean signUp) {
@@ -118,6 +118,6 @@ public class MainActivity extends Activity {
             Ui.toast(this, "Kode baru dikirim");
         }));
         Ui.caption(l, "Tidak ada email? Bila alamat ini sudah pernah terdaftar dan aktif, kembali lalu pilih Masuk.");
-        Ui.screen(this, "Aktivasi akun", "Jaga Keluarga", this::login, l);
+        Ui.screen(this, "Aktivasi akun", "NESTLY", this::login, l);
     }
 }

@@ -47,7 +47,10 @@ final class Api {
                 throw new HttpError(code, msg);
             }
             return text;
-        } finally { h.disconnect(); }
+        } finally {
+            // sengaja tanpa disconnect(): koneksi dikembalikan ke kumpulan koneksi agar permintaan berikutnya
+            // memakai ulang koneksi (tanpa jabat tangan TLS baru). Badan respons sudah dibaca tuntas di atas.
+        }
     }
 
     private static String read(InputStream in) throws IOException {

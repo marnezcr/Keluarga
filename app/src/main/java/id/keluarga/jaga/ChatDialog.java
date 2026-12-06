@@ -1,62 +1,39 @@
 package id.keluarga.jaga;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.os.Handler;
-import android.os.Looper;
-import android.text.InputFilter;
+import android.app.Dialog;
 import android.view.ViewGroup;
-import android.widget.EditText;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
 
-/** Jendela percakapan: riwayat di atas, kolom ketik di bawah. Menyegarkan diri tiap 3 detik selagi terbuka. */
+/** Percakapan orang tua - anak: layar penuh bergaya chat keluarga (lihat ChatPanel). */
 final class ChatDialog {
     interface Sender { void send(String text, Runnable onOk); }
 
     private ChatDialog() { }
 
+    /** meLabel/themLabel tidak dipakai lagi: pembeda kini warna (orang tua teal, anak kuning). */
     static void show(Activity a, String key, String title, String meLabel, String themLabel, Sender sender) {
-        LinearLayout l = new LinearLayout(a);
-        l.setOrientation(LinearLayout.VERTICAL);
-        int p = Ui.dp(a, 16);
-        l.setPadding(p, p / 2, p, 0);
-        TextView log = new TextView(a);
-        log.setTextSize(15);
-        log.setTextColor(Ui.TEXT);
-        log.setLineSpacing(0, 1.15f);
-        log.setPadding(Ui.dp(a, 12), Ui.dp(a, 10), Ui.dp(a, 12), Ui.dp(a, 10));
-        ScrollView sv = new ScrollView(a);
-        sv.setBackground(Ui.shape(a, Ui.BG, Ui.BORDER, 12));
-        sv.addView(log);
-        l.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 280)));
-        EditText et = Ui.input(l, "Tulis pesan", android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        et.setMaxLines(4);
-        et.setFilters(new InputFilter[]{new InputFilter.LengthFilter(150)});
-
-        final int[] shown = {-1};
-        final Handler h = new Handler(Looper.getMainLooper());
-        final Runnable[] tick = new Runnable[1];
-        Runnable refresh = () -> {
-            int n = Chat.count(a, key);
-            if (n == shown[0]) return;
-            shown[0] = n;
-            log.setText(Chat.render(a, key, meLabel, themLabel));
-            sv.post(() -> sv.fullScroll(ScrollView.FOCUS_DOWN));
-        };
-        AlertDialog d = new AlertDialog.Builder(a).setTitle(title).setView(l)
-                .setPositiveButton("Kirim", null).setNegativeButton("Tutup", null).create();
-        d.setOnDismissListener(x -> h.removeCallbacks(tick[0]));
+        Dialog d = new Dialog(a, android.R.style.Theme_Material_Light_NoActionBar);
+        LinearLayout root = new LinearLayout(a);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Ui.BG);
+        root.setFitsSystemWindows(true);
+        Ui.Header hd = Ui.header(a, title, "Pesan tersimpan di HP ini", d::dismiss);
+        root.addView(hd.view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        ChatPanel panel = new ChatPanel(a, key, key.equals("child"), sender);
+        root.addView(panel.view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        d.setContentView(root);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            w.setStatusBarColor(Ui.TEAL);
+            w.setNavigationBarColor(Ui.TEAL);
+        }
+        d.setOnDismissListener(x -> panel.stop());
         d.show();
-        refresh.run();
-        tick[0] = () -> { if (!a.isDestroyed()) { refresh.run(); h.postDelayed(tick[0], 3000); } };
-        h.postDelayed(tick[0], 3000);
-        // tombol Kirim tidak menutup jendela
-        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String t = et.getText().toString().trim();
-            if (t.isEmpty()) return;
-            sender.send(t, () -> a.runOnUiThread(() -> { et.setText(""); refresh.run(); }));
-        });
+        panel.start();
     }
 }

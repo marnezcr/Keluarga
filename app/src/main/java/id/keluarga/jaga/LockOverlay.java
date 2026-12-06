@@ -26,6 +26,7 @@ final class LockOverlay {
     private int chatShown;
     private Runnable chatTick;
     private LinearLayout chatList;
+    private ChatPanel pchat;
     private android.widget.TextView chatEmpty;
     private android.widget.ScrollView chatScroll;
 
@@ -48,6 +49,7 @@ final class LockOverlay {
         builtSig = sig;
         LinearLayout l = Ui.column(c);
         l.setGravity(Gravity.CENTER);
+        l.setPadding(l.getPaddingLeft(), l.getPaddingTop(), l.getPaddingRight(), Ui.dp(c, 150)); // ruang untuk tombol mengambang
         l.setBackgroundColor(Ui.TEAL);
         android.widget.TextView lockIcon = Ui.iconCircle(c, "🔒", 88, Color.argb(46, 255, 255, 255));
         LinearLayout.LayoutParams ilp = Ui.margins(c, Ui.dp(c, 88), Ui.dp(c, 88), 0, 8, 0, 14);
@@ -63,6 +65,7 @@ final class LockOverlay {
             Ui.add(l, sub);
             Ui.whiteCapsule(l, "📶 Nyalakan internet", this::openNet);
         }
+        final int panelAt = l.getChildCount(); // panel chat disisipkan tepat di bawah judul agar langsung terlihat
         if (canEnterCode) {
             android.widget.LinearLayout box = new android.widget.LinearLayout(c);
             box.setOrientation(LinearLayout.VERTICAL);
@@ -88,25 +91,15 @@ final class LockOverlay {
         }
         addAllowedApps(l);
         Ui.whiteCapsule(l, "⏰ Minta tambahan waktu", () -> ChildActions.requestTime(c));
-        android.widget.EditText et = new android.widget.EditText(c);
-        et.setHint("Tulis pesan untuk orang tua");
-        Ui.styleInputDark(et);
-        et.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(150)});
-        et.setVisibility(android.view.View.GONE);
-        l.addView(et, Ui.margins(c, android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 0, 10, 0, 0));
-        android.widget.Button send = Ui.whiteCapsule(l, "Kirim pesan", () -> ChildActions.message(c, et.getText().toString(), () -> {
-            et.setText("");
-            et.setVisibility(android.view.View.GONE);
-            ((android.view.inputmethod.InputMethodManager) c.getSystemService(Context.INPUT_METHOD_SERVICE))
-                    .hideSoftInputFromWindow(et.getWindowToken(), 0);
-        }));
-        send.setVisibility(android.view.View.GONE);
-        Ui.ghostCapsule(l, "💬 Kirim pesan ke orang tua", () -> {
-            boolean open = et.getVisibility() == android.view.View.VISIBLE;
-            et.setVisibility(open ? android.view.View.GONE : android.view.View.VISIBLE);
-            send.setVisibility(open ? android.view.View.GONE : android.view.View.VISIBLE);
-            if (!open) et.requestFocus();
-        });
+        // Chat dengan orang tua: panel lebar bergaya chat keluarga, dibuka lewat tombol mengambang 💬
+        pchat = new ChatPanel(c, "child", true, (text, ok) -> ChildActions.message(c, text, ok));
+        final LinearLayout pcard = new LinearLayout(c);
+        pcard.setOrientation(LinearLayout.VERTICAL);
+        pcard.setBackground(Ui.shape(c, Ui.BG, 0, 16));
+        pcard.setClipToOutline(true);
+        pcard.setVisibility(android.view.View.GONE);
+        pcard.addView(pchat.view, new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        l.addView(pcard, panelAt, Ui.margins(c, android.view.ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 400), 0, 4, 0, 10));
         // Ruang keluarga: kakak/adik/orang tua lain bisa dihubungi dari layar kunci
         android.widget.LinearLayout panel = new android.widget.LinearLayout(c);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -127,7 +120,7 @@ final class LockOverlay {
         pbg.setCornerRadius(Ui.dp(c, 16));
         chatScroll.setBackground(pbg);
         chatScroll.setPadding(Ui.dp(c, 8), Ui.dp(c, 6), Ui.dp(c, 8), Ui.dp(c, 6));
-        panel.addView(chatScroll, new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 200)));
+        panel.addView(chatScroll, new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 320)));
         android.widget.LinearLayout fr = new android.widget.LinearLayout(c);
         fr.setOrientation(LinearLayout.HORIZONTAL);
         fr.setGravity(Gravity.CENTER_VERTICAL);
@@ -157,12 +150,22 @@ final class LockOverlay {
         LinearLayout.LayoutParams frlp = new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
         frlp.setMargins(0, Ui.dp(c, 8), 0, 0);
         panel.addView(fr, frlp);
-        Ui.ghostCapsule(l, "👨‍👩‍👧 Ruang keluarga (chat)", () -> {
+        l.addView(panel, panelAt, Ui.margins(c, android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 0, 4, 0, 10));
+        // tombol mengambang di kanan: membuka satu panel dan menutup yang lain
+        Runnable toggleParent = () -> {
+            boolean open = pcard.getVisibility() == android.view.View.VISIBLE;
+            chatStop();
+            panel.setVisibility(android.view.View.GONE);
+            pcard.setVisibility(open ? android.view.View.GONE : android.view.View.VISIBLE);
+            if (!open) pchat.start();
+        };
+        Runnable toggleFamily = () -> {
             boolean open = panel.getVisibility() == android.view.View.VISIBLE;
+            chatStop();
+            pcard.setVisibility(android.view.View.GONE);
             panel.setVisibility(open ? android.view.View.GONE : android.view.View.VISIBLE);
-            if (open) chatStop(); else { chatStart(); fi.requestFocus(); }
-        });
-        Ui.add(l, panel);
+            if (!open) { chatStart(); fi.requestFocus(); }
+        };
         Ui.sosCapsule(l, "🆘 Kirim SOS", () -> ChildActions.sos(c));
         try {
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,
@@ -175,8 +178,19 @@ final class LockOverlay {
             root.setBackgroundColor(Ui.TEAL);
             root.addView(l, new android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                     android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
-            wm.addView(root, lp);
-            view = root;
+            android.widget.FrameLayout frame = new android.widget.FrameLayout(c);
+            frame.setBackgroundColor(Ui.TEAL);
+            frame.addView(root, new android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+            android.widget.FrameLayout.LayoutParams flp = new android.widget.FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.END | Gravity.BOTTOM);
+            flp.setMargins(0, 0, Ui.dp(c, 16), Ui.dp(c, 20));
+            frame.addView(Ui.fabColumn(c,
+                    Ui.fab(c, "👨‍👩‍👧", Ui.WARN, toggleFamily),
+                    Ui.fab(c, "💬", Color.WHITE, toggleParent)), flp);
+            wm.addView(frame, lp);
+            view = frame;
         } catch (Exception ignored) { }
     }
 
@@ -279,6 +293,7 @@ final class LockOverlay {
     }
 
     private void chatStop() {
+        if (pchat != null) pchat.stop();
         if (chatTick != null) { hd.removeCallbacks(chatTick); chatTick = null; }
     }
 }

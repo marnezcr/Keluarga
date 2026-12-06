@@ -1,10 +1,13 @@
 package id.keluarga.jaga;
 
 import android.Manifest;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.app.admin.DevicePolicyManager;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -19,6 +22,7 @@ import android.media.AudioManager;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
 import android.os.BatteryManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -50,6 +54,23 @@ public class ChildService extends Service implements LocationListener {
     private volatile Location last;
     private volatile boolean stopped;
     private boolean started, fast;
+    // ---- Hemat baterai ----
+    /** 0 = diam (jaringan saja, hemat), 1 = bergerak (GPS), 2 = live (GPS + jaringan rapat saat orang tua melihat). */
+    private int mode = -1;
+    private Location anchor;
+    private long lastMoveAt = SystemClock.elapsedRealtime();
+    private static final long STILL_AFTER_MS = 5 * 60_000L; // tanpa gerak selama ini = dianggap diam
+    private static final long STILL_SYNC_MS = 60_000L;      // jarak laporan saat diam (perintah orang tua tetap masuk <= 1 menit)
+    /** true selama pemeriksaan kunci dihentikan karena layar mati dan HP tidak terkunci. */
+    private volatile boolean guardPaused;
+    /**
+     * false (hemat): CPU boleh tidur; dibangunkan alarm tiap siklus dan wake lock hanya selama sinkronisasi.
+     * true: kembali ke wake lock permanen (boros, tetapi perintah orang tua pasti tepat waktu) bila perintah terasa telat.
+     */
+    private static final boolean KEEP_AWAKE = false;
+    private static final String ACTION_TICK = "id.keluarga.jaga.TICK";
+    /** false bila server belum punya fungsi child_sync (schema.sql lama): pakai 3 panggilan terpisah. */
+    private volatile boolean combined = true;
     /** Selama orang tua melihat layar anak: lapor tiap ~5 detik, GPS lebih rapat. */
     private long liveUntil;
     private long lastUsage;
@@ -65,37 +86,75 @@ public class ChildService extends Service implements LocationListener {
                     "Lokasi dan kontrol orang tua aktif", false, ChildActivity.class));
         } catch (Exception e) { stopSelf(); return START_NOT_STICKY; }
         Owner.harden(this); // no-op bila bukan Device Owner
+        if (started && i != null && ACTION_TICK.equals(i.getAction())) { // dibangunkan alarm: jalankan siklus sekarang
+            h.removeCallbacks(tick);
+            tick.run();
+            return START_STICKY;
+        }
         if (!started) {
             started = true;
             // agar perintah tetap diterima saat layar mati
             wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jaga:child");
-            wake.acquire();
+            wake.setReferenceCounted(false);
+            if (KEEP_AWAKE) wake.acquire();
             lm = getSystemService(LocationManager.class);
             overlay = new LockOverlay(this);
             fg = new Foreground(this);
             inst = this;
-            listen(false);
+            registerReceiver(screenRx, new IntentFilter(Intent.ACTION_SCREEN_ON));
+            listen(1);
             h.post(tick);
             h.post(guard);
         }
         return START_STICKY;
     }
 
-    private void listen(boolean quick) {
+    private void reg(String provider, long ms, float meters) {
+        try { lm.requestLocationUpdates(provider, ms, meters, this, Looper.getMainLooper()); }
+        catch (Exception ignored) { }
+    }
+
+    /** Atur pemakaian GPS sesuai mode: 0 diam = jaringan saja, 1 bergerak = GPS, 2 live = GPS + jaringan rapat. */
+    private void listen(int m) {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return;
-        fast = quick;
+        mode = m;
+        fast = m == 2;
         lm.removeUpdates(this);
-        for (String p : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
-            try { lm.requestLocationUpdates(p, quick ? 3000 : 30000, quick ? 0 : 15, this, Looper.getMainLooper()); }
-            catch (Exception ignored) { }
+        boolean gpsOn = lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
+        boolean netOn = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+        if (m == 2) {
+            reg(LocationManager.GPS_PROVIDER, 3000, 0);
+            reg(LocationManager.NETWORK_PROVIDER, 3000, 0);
+        } else if (m == 1) {
+            reg(LocationManager.GPS_PROVIDER, 30000, 15);
+            if (!gpsOn) reg(LocationManager.NETWORK_PROVIDER, 30000, 15); // GPS dimatikan: pakai jaringan
+        } else {
+            reg(LocationManager.NETWORK_PROVIDER, 60000, 0);
+            if (!netOn) reg(LocationManager.GPS_PROVIDER, 60000, 0);       // jaringan lokasi mati: pakai GPS
         }
     }
+
+    /** Layar menyala: terapkan status kunci sekarang, dan bila HP sedang diam, segarkan status dari server. */
+    private final BroadcastReceiver screenRx = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (stopped) return;
+            kickGuard();
+            if (mode == 0) { h.removeCallbacks(tick); h.post(tick); }
+        }
+    };
 
     @Override public void onLocationChanged(Location l) {
         // abaikan fix yang jauh lebih kasar bila fix sebelumnya masih baru
         if (last != null && l.getAccuracy() > last.getAccuracy() * 3
                 && l.getElapsedRealtimeNanos() - last.getElapsedRealtimeNanos() < 60_000_000_000L) return;
         last = l; // dikirim ke Supabase pada sync berikutnya
+        // deteksi gerak: pindah lebih dari batas dari titik acuan = bergerak
+        float thr = Math.max(50f, l.getAccuracy() * 1.5f);
+        if (anchor == null || l.distanceTo(anchor) > thr) {
+            anchor = l;
+            lastMoveAt = SystemClock.elapsedRealtime();
+            if (mode == 0) listen(1); // mulai bergerak: nyalakan GPS lagi
+        }
     }
 
     @Override public void onProviderEnabled(String p) { }
@@ -108,7 +167,7 @@ public class ChildService extends Service implements LocationListener {
         long now = SystemClock.elapsedRealtime();
         boolean was = now < liveUntil;
         liveUntil = now + 30000;
-        if (!fast) listen(true);
+        if (mode != 2) listen(2);
         if (!was) { h.removeCallbacks(tick); h.postDelayed(tick, 5000); }
     }
 
@@ -116,9 +175,12 @@ public class ChildService extends Service implements LocationListener {
         @Override public void run() {
             if (stopped) return;
             long now = SystemClock.elapsedRealtime();
-            if (fast && now > liveUntil) listen(false);
+            if (mode == 2 && now > liveUntil) listen(1);
+            if (mode == 1 && now - lastMoveAt > STILL_AFTER_MS) listen(0); // diam > 5 menit: matikan GPS
             sync();
-            h.postDelayed(this, now < liveUntil ? 5000 : 20000);
+            long next = now < liveUntil ? 5000 : mode == 0 ? STILL_SYNC_MS : 20000;
+            h.postDelayed(this, next);
+            scheduleAlarm(next + 3000); // cadangan: bila CPU tertidur, alarm yang membangunkan; bila terjaga, tick berikutnya menggantikannya
         }
     };
 
@@ -126,6 +188,7 @@ public class ChildService extends Service implements LocationListener {
     private final Runnable guard = new Runnable() {
         @Override public void run() {
             if (stopped) return;
+            guardPaused = false;
             boolean bonus = System.currentTimeMillis() < Store.p(ChildService.this).getLong("bonus_until", 0);
             // Kunci otomatis bila tidak bisa terhubung ke server terlalu lama (anak mematikan data/Wi-Fi agar tak bisa dikunci jarak jauh)
             int offMin = Store.p(ChildService.this).getInt("offline_min", 0);
@@ -170,7 +233,11 @@ public class ChildService extends Service implements LocationListener {
             GuardService.locked = lock;
             if (lock != statusBarOff) { statusBarOff = lock; Owner.statusBar(ChildService.this, lock); } // Device Owner: tanpa panel notifikasi/Pengaturan Cepat saat dikunci
             // Selama anak berada di aplikasi yang diizinkan, periksa lebih sering agar kunci langsung kembali begitu ia keluar
-            h.postDelayed(this, allowExempt ? 500 : 2000);
+            // Layar mati dan HP tidak terkunci: tidak ada yang perlu ditegakkan, berhenti sampai layar menyala
+            // atau perintah kunci datang (lihat screenRx dan sync). Layar mati tapi terkunci: cukup tiap 10 detik.
+            boolean interactive = getSystemService(PowerManager.class).isInteractive();
+            if (!interactive && !lock) { guardPaused = true; return; }
+            h.postDelayed(this, !interactive ? 10000 : allowExempt ? 500 : 2000);
         }
     };
 
@@ -300,21 +367,78 @@ public class ChildService extends Service implements LocationListener {
         if (adminActive()) getSystemService(DevicePolicyManager.class).lockNow();
     }
 
+    private PendingIntent tickPi() {
+        return PendingIntent.getService(this, 77, new Intent(this, ChildService.class).setAction(ACTION_TICK),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private void scheduleAlarm(long delayMs) {
+        if (KEEP_AWAKE || stopped) return;
+        try {
+            AlarmManager am = getSystemService(AlarmManager.class);
+            long at = SystemClock.elapsedRealtime() + delayMs;
+            if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms())
+                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, tickPi());
+            else am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, tickPi());
+        } catch (Exception ignored) { }
+    }
+
+    private void holdWake() { if (!KEEP_AWAKE && wake != null) wake.acquire(30_000); }
+
+    private void dropWake() { if (!KEEP_AWAKE && wake != null && wake.isHeld()) wake.release(); }
+
+    private JSONObject reportArgs(String id, Location l, Integer age, int level, boolean charging, JSONArray usage) {
+        return Api.args("p_id", id,
+                "p_lat", l == null ? null : l.getLatitude(), "p_lon", l == null ? null : l.getLongitude(),
+                "p_acc", l == null ? null : (double) l.getAccuracy(), "p_loc_age", age,
+                "p_battery", level, "p_charging", charging, "p_admin", adminActive(),
+                "p_overlay", Settings.canDrawOverlays(this), "p_usage", usage);
+    }
+
     private void sync() {
         if (stopped || !syncing.compareAndSet(false, true)) return; // jangan menumpuk bila jaringan lambat
         final boolean withUsage = lastUsage == 0 || SystemClock.elapsedRealtime() - lastUsage > 300000;
+        holdWake(); // CPU tetap terjaga selama sinkronisasi saja
         io.execute(() -> {
             try {
                 String id = Store.get(this, "device");
                 if (id.isEmpty()) return;
-                Object o = Api.rpc(this, "get_device", Api.args("p_id", id));
-                if (o == JSONObject.NULL) { h.post(this::unpair); return; }
-                JSONObject d = (JSONObject) o;
+                // data lokal yang dilaporkan
+                Intent bat = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                int level = bat == null ? 0 : bat.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100
+                        / Math.max(1, bat.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
+                boolean charging = bat != null && bat.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+                Location l = last;
+                Integer age = l == null ? null
+                        : (int) ((SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos()) / 1_000_000_000L);
+                JSONArray usageArr = withUsage ? usage() : null;
+
+                // satu panggilan: status perangkat + laporan + perintah (fungsi child_sync); cadangan: 3 panggilan terpisah
+                JSONObject d = null;
+                JSONArray cmds = null;
+                if (combined) {
+                    try {
+                        JSONObject r = (JSONObject) Api.rpc(this, "child_sync", reportArgs(id, l, age, level, charging, usageArr));
+                        if (r.isNull("device")) { h.post(this::unpair); return; }
+                        d = r.getJSONObject("device");
+                        cmds = r.optJSONArray("commands");
+                    } catch (Api.HttpError e) {
+                        if (e.code == 404 || String.valueOf(e.getMessage()).contains("child_sync")) combined = false; // schema.sql lama
+                        else throw e;
+                    }
+                }
+                if (d == null) {
+                    Object o = Api.rpc(this, "get_device", Api.args("p_id", id));
+                    if (o == JSONObject.NULL) { h.post(this::unpair); return; }
+                    d = (JSONObject) o;
+                    Api.rpc(this, "report_state", reportArgs(id, l, age, level, charging, usageArr));
+                }
                 lastOk = SystemClock.elapsedRealtime();
                 LockOverlay.offlineUnlockUntil = 0; // sudah online: status dari orang tua yang berlaku lagi
                 boolean netOn = d.optInt("offline_lock_min", 0) > 0;
                 if (netRestricted == null || netRestricted != netOn) { netRestricted = netOn; Owner.netRestrict(this, netOn); }
                 if (d.optBoolean("watching")) h.post(this::watch);
+                boolean lockChanged = d.optBoolean("locked") != Store.p(this).getBoolean("locked", false);
                 Store.p(this).edit()
                         .putInt("offline_min", d.optInt("offline_lock_min", 0))
                         .putString("usecret", d.optString("unlock_secret"))
@@ -326,19 +450,7 @@ public class ChildService extends Service implements LocationListener {
                         .putLong("bonus_until", d.optInt("bonus_left") > 0
                                 ? System.currentTimeMillis() + d.optInt("bonus_left") * 1000L : 0)
                         .apply();
-
-                Intent bat = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-                int level = bat == null ? 0 : bat.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100
-                        / Math.max(1, bat.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
-                boolean charging = bat != null && bat.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
-                Location l = last;
-                Integer age = l == null ? null
-                        : (int) ((SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos()) / 1_000_000_000L);
-                Api.rpc(this, "report_state", Api.args("p_id", id,
-                        "p_lat", l == null ? null : l.getLatitude(), "p_lon", l == null ? null : l.getLongitude(),
-                        "p_acc", l == null ? null : (double) l.getAccuracy(), "p_loc_age", age,
-                        "p_battery", level, "p_charging", charging, "p_admin", adminActive(),
-                        "p_overlay", Settings.canDrawOverlays(this), "p_usage", withUsage ? usage() : null));
+                if (lockChanged && guardPaused) kickGuard(); // perintah kunci/buka datang saat pemeriksaan dihentikan
                 if (withUsage) { lastUsage = SystemClock.elapsedRealtime(); reportApps(id); }
 
                 checkZones(id, d.optJSONArray("zones"), l);
@@ -359,18 +471,18 @@ public class ChildService extends Service implements LocationListener {
                     }
                 } else if (level > 25) Store.p(this).edit().putBoolean("low_sent", false).apply();
 
-                JSONArray cmds = (JSONArray) Api.rpc(this, "fetch_commands", Api.args("p_id", id));
+                if (cmds == null) cmds = (JSONArray) Api.rpc(this, "fetch_commands", Api.args("p_id", id));
                 for (int i = 0; i < cmds.length(); i++) {
                     JSONObject c = cmds.getJSONObject(i);
                     h.post(() -> execute(c.optString("type"), c.optString("body")));
                 }
                 long nowMs = System.currentTimeMillis();
-                if (nowMs - lastChatPoll > 15000) { // ruang keluarga: periksa pesan baru tiap ±15 detik
+                if (nowMs - lastChatPoll > 60000) { // ruang keluarga: periksa pesan baru tiap ±60 detik
                     lastChatPoll = nowMs;
                     try { FamilyChat.pollAndNotify(this); } catch (Exception ignored) { }
                 }
             } catch (Exception ignored) { // offline: dicoba lagi pada tick berikutnya
-            } finally { syncing.set(false); }
+            } finally { syncing.set(false); dropWake(); }
         });
     }
 
@@ -489,6 +601,8 @@ public class ChildService extends Service implements LocationListener {
         if (inst == this) inst = null;
         h.removeCallbacksAndMessages(null);
         if (lm != null) lm.removeUpdates(this);
+        try { unregisterReceiver(screenRx); } catch (Exception ignored) { }
+        try { getSystemService(AlarmManager.class).cancel(tickPi()); } catch (Exception ignored) { }
         if (overlay != null) overlay.show(false);
         if (wake != null && wake.isHeld()) wake.release();
         if (ringtone != null) ringtone.stop();

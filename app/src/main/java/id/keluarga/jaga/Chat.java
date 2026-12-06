@@ -29,6 +29,10 @@ final class Chat {
         try { return new JSONArray(Store.p(c).getString(k(key), "[]")).length(); } catch (Exception e) { return 0; }
     }
 
+    static synchronized JSONArray items(Context c, String key) {
+        try { return new JSONArray(Store.p(c).getString(k(key), "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+
     static synchronized String render(Context c, String key, String meLabel, String themLabel) {
         try {
             JSONArray a = new JSONArray(Store.p(c).getString(k(key), "[]"));

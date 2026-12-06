@@ -72,7 +72,7 @@ public class ChildActivity extends Activity {
             if (on) beginPairing();
             else { pollGen++; pairBox.removeAllViews(); }
         });
-        Ui.screen(this, "Pemasangan HP Anak", "Jaga Keluarga", null, l);
+        Ui.screen(this, "Pemasangan HP Anak", "NESTLY", null, l);
     }
 
     /** Minta kode baru ke server, tampilkan QR + kode, lalu tunggu orang tua memindai. */
@@ -217,18 +217,24 @@ public class ChildActivity extends Activity {
         });
     }
 
+    /** Tombol chat mengambang di kanan: 💬 orang tua (teal), 👨‍👩‍👧 ruang keluarga (kuning). */
+    private void addChatFabs() {
+        Ui.addFabs(this,
+                Ui.fab(this, "👨‍👩‍👧", Ui.WARN, () -> startActivity(new Intent(this, FamilyChatActivity.class))),
+                Ui.fab(this, "💬", Ui.TEAL, this::askMessage));
+    }
+
     private void home() {
         LinearLayout l = Ui.column(this);
+        l.setPadding(l.getPaddingLeft(), l.getPaddingTop(), l.getPaddingRight(), Ui.dp(this, 150)); // ruang untuk tombol mengambang
 
-        // Aksi anak: grid 2x2
+        // Aksi anak
         LinearLayout acts = Ui.card(l);
         Ui.cardTitle(acts, "Aksi cepat");
         Ui.gridRow(acts,
                 Ui.primary(this, "✅ Saya sudah sampai", () -> ChildActions.arrived(this)),
                 Ui.secondary(this, "⏰ Minta tambahan waktu", () -> ChildActions.requestTime(this)));
-        Ui.gridRow(acts,
-                Ui.secondary(this, "💬 Pesan ke orang tua", this::askMessage),
-                Ui.secondary(this, "👨‍👩‍👧 Ruang keluarga", () -> startActivity(new Intent(this, FamilyChatActivity.class))));
+        Ui.caption(acts, "Chat: ketuk 💬 (orang tua) atau 👨‍👩‍👧 (ruang keluarga) di kanan bawah.");
 
         // SOS merah lembut
         Button sos = Ui.dangerButton(l, "🆘 SOS — minta bantuan orang tua", () -> ChildActions.sos(this));
@@ -245,6 +251,7 @@ public class ChildActivity extends Activity {
             Ui.caption(card, "Orang tua dapat menampilkannya lagi dari aplikasi mereka.");
             Ui.caption(card, "Untuk berhenti dipantau, minta orang tua menghapus perangkat ini dari aplikasinya.");
             Ui.screen(this, "HP Anak", "Terhubung dengan orang tua", null, l);
+            addChatFabs();
             boolean fine0 = has(Manifest.permission.ACCESS_FINE_LOCATION);
             if (fine0) {
                 try { startForegroundService(new Intent(this, ChildService.class)); }
@@ -318,6 +325,7 @@ public class ChildActivity extends Activity {
         Ui.primaryButton(perms, "💾 Simpan & sembunyikan menu izin", this::hidePerms);
         Ui.caption(l, "Untuk berhenti dipantau, minta orang tua menghapus perangkat ini dari aplikasinya.");
         Ui.screen(this, "HP Anak", "Terhubung dengan orang tua", null, l);
+        addChatFabs();
         syncPerms();
 
         if (fine) {

@@ -30,7 +30,7 @@ public class ProvisionActivity extends Activity {
         stepRow(steps, "1", "Reset pabrik HP anak (atau pakai HP baru). Cadangkan datanya dulu.");
         stepRow(steps, "2", "Di layar pertama setup (Selamat datang / pilih bahasa), ketuk layar 6 kali sampai pemindai QR muncul.");
         stepRow(steps, "3", "Pindai QR di bawah. HP mengunduh dan memasang aplikasi ini sendiri.");
-        stepRow(steps, "4", "Selesaikan setup, pasang akun Google seperti biasa, buka Jaga Keluarga > Ini HP Anak.");
+        stepRow(steps, "4", "Selesaikan setup, pasang akun Google seperti biasa, buka NESTLY > Ini HP Anak.");
         Ui.notice(steps, "Untuk melepas: hapus perangkat itu dari daftar anak di aplikasi ini.", Ui.TEAL, Ui.TEAL_SOFT, Ui.TEAL_SOFT);
 
         LinearLayout form = Ui.card(l);

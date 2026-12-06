@@ -1,4 +1,4 @@
-# Jaga Keluarga
+# NESTLY
 
 Satu APK, dua mode: **Orang Tua** dan **Anak**.
 
@@ -31,7 +31,7 @@ Tidak membaca chat, SMS, foto, mikrofon, atau kamera. HP anak selalu menampilkan
    - Email bawaan Supabase hanya 2 email per jam dan hanya ke anggota tim, jadi pasang **SMTP kustom**: **Authentication > Emails > SMTP Settings** (mis. Resend, Brevo, atau SMTP Gmail dengan sandi aplikasi).
    - Setelah itu naikkan batas di **Authentication > Rate Limits > Rate limit for sending emails** (mis. 100 per jam).
    - **Authentication > Emails > Templates > Confirm sign up**: ubah isi agar memuat kode, bukan tautan, misalnya:
-     - Subject: `Kode aktivasi Jaga Keluarga`
+     - Subject: `Kode aktivasi NESTLY`
      - Body: `<p>Kode aktivasi Anda:</p><h2>{{ .Token }}</h2><p>Berlaku 1 jam. Abaikan email ini bila Anda tidak mendaftar.</p>`
    - Kode berupa 6 digit angka (bawaan Supabase; ini yang terpendek).
 5. Salin **Project URL** dan **anon / publishable key** (Project Settings > API). Jangan pakai service_role / secret key.
@@ -48,7 +48,7 @@ Selesai. Tidak perlu hook, EMQX, atau pengaturan lain. Bila Confirm email dimati
 | `SUPABASE_ANON_KEY` | anon / publishable key |
 
 3. Tab **Actions** > **Build APK** > **Run workflow**.
-4. Setelah hijau, unduh artifact **JagaKeluarga-apk**, ekstrak, instal di kedua HP.
+4. Setelah hijau, unduh artifact **NESTLY-apk**, ekstrak, instal di kedua HP.
    (Run pertama saat upload akan gagal bila secrets belum diisi; jalankan ulang.)
 
 ## 3. Keluarga lain memakai layanan ini
@@ -65,7 +65,7 @@ Bagikan APK yang sama. Mereka cukup memasang, memilih **Saya Orang Tua**, lalu *
 Scan QR memakai pemindai Google (Google Play Services), tanpa izin kamera. Bila HP orang tua tidak punya Play Services, pakai **Masukkan kode**.
 
 Android 13+ bisa memblokir izin untuk APK di luar Play Store ("Setelan dibatasi"):
-Pengaturan > Aplikasi > Jaga Keluarga > menu ⋮ > **Izinkan setelan terbatas**.
+Pengaturan > Aplikasi > NESTLY > menu ⋮ > **Izinkan setelan terbatas**.
 
 Xiaomi / Oppo / Vivo / Realme: aktifkan juga **Mulai otomatis (Autostart)** dan baterai "Tanpa batasan".
 Di Xiaomi, izinkan juga "Tampilkan jendela pop-up saat berjalan di latar belakang".
@@ -75,7 +75,7 @@ Agar aplikasi tidak bisa dihentikan paksa, dicopot, atau di-reset dari Pengatura
 1. Unggah APK ke alamat https yang bisa diunduh tanpa login (mis. signed URL Supabase Storage; sebaiknya tautan sementara, lalu hapus).
 2. HP orang tua: tombol **Kunci permanen HP anak** > isi alamat APK dan Wi-Fi > **Buat QR**.
 3. HP anak (baru / sudah di-reset): di layar pertama setup ketuk layar 6 kali, lalu pindai QR.
-4. Selesai setup, pasang akun Google, buka Jaga Keluarga > Ini HP Anak > scan/kode seperti biasa.
+4. Selesai setup, pasang akun Google, buka NESTLY > Ini HP Anak > scan/kode seperti biasa.
 5. Melepas: **Hapus perangkat ini** di aplikasi orang tua. HP anak melepas semua perlindungan sendiri (butuh internet). Setelah itu HP anak otomatis meminta aplikasi dihapus (lihat "Menghapus anak").
 Pemeriksaan: SHA-256 sertifikat `signing.keystore` = `AA:B0:2F:6B:3D:B6:0D:03:D6:40:40:2D:5B:99:94:DE:08:45:0E:0A:0C:C3:5F:F0:2C:93:ED:5B:68:D8:12:03`.
 
@@ -127,7 +127,7 @@ Celah: saat HP tidak terkunci, anak mematikan data seluler/Wi-Fi/mode pesawat se
 - Jalankan ulang `supabase/schema.sql` (kolom `offline_lock_min`, fungsi `set_offline_lock`).
 
 ### Langkah 8 (Aksesibilitas) tidak tercentang (v1.23)
-Penjaga Pengaturan sengaja menutup layar Aksesibilitas begitu aktif (layar itu menampilkan nama "Jaga Keluarga"), sehingga membuka langkah 8 setelah aktif terlihat seperti aplikasi crash dan langsung kembali ke layar utama. Kini langkah 8 tercentang ✅ bila layanannya sedang berjalan atau terdaftar di Aksesibilitas (dibaca per komponen, tidak lagi sekadar mencari teks), dan mengetuknya setelah aktif hanya menampilkan pesan "Sudah aktif" tanpa membuka Aksesibilitas. Untuk mematikan: lepas perangkat dari aplikasi orang tua.
+Penjaga Pengaturan sengaja menutup layar Aksesibilitas begitu aktif (layar itu menampilkan nama "NESTLY"), sehingga membuka langkah 8 setelah aktif terlihat seperti aplikasi crash dan langsung kembali ke layar utama. Kini langkah 8 tercentang ✅ bila layanannya sedang berjalan atau terdaftar di Aksesibilitas (dibaca per komponen, tidak lagi sekadar mencari teks), dan mengetuknya setelah aktif hanya menampilkan pesan "Sudah aktif" tanpa membuka Aksesibilitas. Untuk mematikan: lepas perangkat dari aplikasi orang tua.
 
 ### Kunci langsung kembali di Android 15 (v1.22)
 Laporan: setelah masuk WhatsApp, anak bisa menekan Recents/Home dan memakai HP seperti tidak terkunci. Penyebab yang dicurigai: deteksi aplikasi yang tampil lewat "Akses data pemakaian" terlambat atau basi di Android 15. Kini, bila **Penjaga Pengaturan (langkah 8, Aksesibilitas)** aktif, aplikasi yang tampil dibaca langsung dari Aksesibilitas: begitu anak pindah ke aplikasi yang tidak diizinkan (Home, Recents, aplikasi lain), layar kunci dipasang seketika; panel notifikasi, keyboard, menu berbagi, dan dialog izin tidak dihitung sebagai pindah. Tanpa Aksesibilitas aplikasi memakai cara lama (Akses data pemakaian). **Aktifkan langkah 8 di HP anak** agar fitur aplikasi-diizinkan aman.
@@ -170,7 +170,7 @@ Tombol **💬 Kirim pesan ke orang tua** ada di layar izin HP anak dan di layar 
 - Syarat: HP anak harus punya izin langkah 4 (Tampil di atas aplikasi lain) dan langkah 7 (Kamera & mikrofon). Jalankan ulang `schema.sql` bila belum pernah sejak v1.10.
 
 ## Pengaturan HP dan Pengaturan Cepat
-- **Penjaga Pengaturan (langkah 8, Aksesibilitas)**: bila anak membuka Pengaturan atau pemasang aplikasi, ia langsung dikembalikan ke layar utama. Saat HP dikunci semua layar Pengaturan ditolak; saat tidak dikunci hanya layar yang menampilkan nama "Jaga Keluarga" (info aplikasi, Admin perangkat, daftar aplikasi). Layanan ini tidak menyimpan atau mengirim isi layar. Di Android 13+ untuk APK di luar Play Store, buka dulu Info aplikasi Jaga Keluarga > menu titik tiga > **Izinkan setelan terbatas**, baru aktifkan di Aksesibilitas.
+- **Penjaga Pengaturan (langkah 8, Aksesibilitas)**: bila anak membuka Pengaturan atau pemasang aplikasi, ia langsung dikembalikan ke layar utama. Saat HP dikunci semua layar Pengaturan ditolak; saat tidak dikunci hanya layar yang menampilkan nama "NESTLY" (info aplikasi, Admin perangkat, daftar aplikasi). Layanan ini tidak menyimpan atau mengirim isi layar. Di Android 13+ untuk APK di luar Play Store, buka dulu Info aplikasi NESTLY > menu titik tiga > **Izinkan setelan terbatas**, baru aktifkan di Aksesibilitas.
 - **Device Owner**: selama HP dikunci, status bar dimatikan total (panel notifikasi dan Pengaturan Cepat tidak bisa ditarik), lalu dihidupkan lagi saat dibuka. Tanpa Device Owner Android tidak mengizinkan aplikasi mematikan Pengaturan Cepat; penjaga di atas yang menutup jalan ke Pengaturan.
 - Saat orang tua menghapus perangkat, penjaga ikut nonaktif agar layar "Hapus aplikasi" bisa dipakai.
 
@@ -190,3 +190,9 @@ Saat HP dikunci, suara yang masih berjalan di latar belakang (YouTube, musik, vi
 - Data internet harus aktif; perintah menunggu sampai HP anak online.
 - `signing.keystore` adalah kunci tanda tangan agar APK baru bisa menimpa yang lama. Karena itu repo harus Private.
 - Pakai hanya untuk anak di bawah pengasuhan Anda, dengan sepengetahuannya.
+
+## Hemat baterai (v1.26)
+- HP anak: GPS hanya saat bergerak; diam >5 menit = lokasi jaringan saja dan lapor tiap 60 detik; pemeriksaan kunci berhenti saat layar mati dan HP tidak terkunci.
+- Tidak ada wake lock permanen: CPU dibangunkan alarm tiap siklus dan wake lock hanya selama sinkronisasi. Bila perintah orang tua terasa telat, ubah `KEEP_AWAKE = true` di `ChildService.java`.
+- Satu panggilan `child_sync` menggantikan 3 panggilan (jalankan ulang `supabase/schema.sql`; tanpa itu aplikasi otomatis memakai 3 panggilan lama).
+- Koneksi HTTPS dipakai ulang (tanpa `disconnect()`), chat keluarga dicek tiap 60 detik, HP orang tua mengecek status offline tiap 5 menit.

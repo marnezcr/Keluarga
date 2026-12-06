@@ -40,7 +40,8 @@ public class FamilyChatActivity extends Activity {
 
         // Kepala
         LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.VERTICAL);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable hbg = new GradientDrawable();
         hbg.setColor(TEAL);
         float hr = Ui.dp(this, 20);
@@ -48,17 +49,29 @@ public class FamilyChatActivity extends Activity {
         head.setBackground(hbg);
         int p = Ui.dp(this, 16);
         head.setPadding(p, Ui.dp(this, 14), p, Ui.dp(this, 18));
+        // Logo NESTLY (latar transparan, menyatu dengan header)
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.drawable.logo_header);
+        logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        logo.setAdjustViewBounds(true);
+        logo.setContentDescription("NESTLY");
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 42));
+        llp.setMargins(0, 0, Ui.dp(this, 12), 0);
+        head.addView(logo, llp);
+        LinearLayout hcol = new LinearLayout(this);
+        hcol.setOrientation(LinearLayout.VERTICAL);
         TextView t = new TextView(this);
         t.setText("👨‍👩‍👧 Ruang keluarga");
         t.setTextSize(20);
         t.setTextColor(Color.WHITE);
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        head.addView(t);
+        hcol.addView(t);
         TextView note = new TextView(this);
         note.setText("Dibaca semua anggota keluarga (orang tua & anak). Pakai 🚨 untuk hal penting.");
         note.setTextSize(12);
         note.setTextColor(Color.rgb(204, 251, 241));
-        head.addView(note);
+        hcol.addView(note);
+        head.addView(hcol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Daftar pesan

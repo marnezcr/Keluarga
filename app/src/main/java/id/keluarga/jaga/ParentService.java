@@ -22,7 +22,7 @@ public class ParentService extends Service {
     @Override public int onStartCommand(Intent i, int flags, int startId) {
         if (!Store.get(this, "role").equals("parent")) { stopSelf(); return START_NOT_STICKY; }
         try {
-            startForeground(1, Ui.notification(this, "Status", "Jaga Keluarga aktif",
+            startForeground(1, Ui.notification(this, "Status", "NESTLY aktif",
                     "Menunggu peringatan dari HP anak", false, ParentActivity.class));
         } catch (Exception e) { stopSelf(); return START_NOT_STICKY; }
         h.removeCallbacks(tick);
@@ -30,7 +30,12 @@ public class ParentService extends Service {
         return START_STICKY;
     }
 
+    private long lastChat, lastOffline;
+    private static final long CHAT_EVERY_MS = 60_000L;     // chat keluarga: cukup tiap 1 menit
+    private static final long OFFLINE_EVERY_MS = 300_000L; // batas "tidak aktif" 30 menit, jadi cek tiap 5 menit sudah cukup
+
     private synchronized void check() {
+        // peringatan (SOS, zona, pesan anak) tetap tiap siklus agar cepat tampil
         try {
             long after = Store.p(this).getLong("alert_id", 0);
             JSONArray a = (JSONArray) Api.rpc(this, "get_alerts", Api.args("p_after", after));
@@ -45,8 +50,15 @@ public class ParentService extends Service {
             }
             Store.p(this).edit().putLong("alert_id", after).apply();
         } catch (Exception ignored) { }
-        try { FamilyChat.pollAndNotify(this); } catch (Exception ignored) { }
-        checkOffline();
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (lastChat == 0 || now - lastChat >= CHAT_EVERY_MS) {
+            lastChat = now;
+            try { FamilyChat.pollAndNotify(this); } catch (Exception ignored) { }
+        }
+        if (lastOffline == 0 || now - lastOffline >= OFFLINE_EVERY_MS) {
+            lastOffline = now;
+            checkOffline();
+        }
     }
 
     private static final long OFFLINE_MS = 30 * 60 * 1000L;

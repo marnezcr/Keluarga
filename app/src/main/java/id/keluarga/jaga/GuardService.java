@@ -20,7 +20,7 @@ public class GuardService extends AccessibilityService {
     static volatile java.util.Set<String> allowedPkgs = new java.util.HashSet<>();
     static volatile long graceUntil;
     private long lastBounce;
-    private String label = "Jaga Keluarga";
+    private String label = "NESTLY";
 
     @Override public boolean onUnbind(android.content.Intent i) { connected = false; return super.onUnbind(i); }
 

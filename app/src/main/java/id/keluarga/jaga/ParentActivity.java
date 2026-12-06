@@ -54,7 +54,7 @@ public class ParentActivity extends Activity {
                     startActivity(new Intent(this, MainActivity.class));
                     finish();
                 }));
-        header = Ui.screen(this, "Perangkat Anak", "Jaga Keluarga", null, l);
+        header = Ui.screen(this, "Perangkat Anak", "NESTLY", null, l);
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -110,7 +110,7 @@ public class ParentActivity extends Activity {
                     JSONObject d = a.optJSONObject(i);
                     if (deviceCard(d)) online++;
                 }
-                header.setSubtitle(a.length() == 0 ? "Jaga Keluarga" : a.length() + " perangkat • " + online + " online");
+                header.setSubtitle(a.length() == 0 ? "NESTLY" : a.length() + " perangkat • " + online + " online");
             });
         });
     }
@@ -171,7 +171,7 @@ public class ParentActivity extends Activity {
                     String raw = b.getRawValue();
                     if (raw != null && raw.startsWith("JAGAF:")) { Ui.toast(this, "Ini QR undangan keluarga. Pakai menu Keluarga."); return; }
                     String c = cleanCode(raw);
-                    if (c.length() != 8) Ui.toast(this, "QR ini bukan dari Jaga Keluarga");
+                    if (c.length() != 8) Ui.toast(this, "QR ini bukan dari NESTLY");
                     else askName(c);
                 })
                 .addOnFailureListener(e -> Ui.toast(this,

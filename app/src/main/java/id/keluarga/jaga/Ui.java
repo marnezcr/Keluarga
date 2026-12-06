@@ -21,6 +21,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -447,6 +448,40 @@ final class Ui {
         return putCapsule(l, capsule(l.getContext(), s, DANGER_BG, DANGER_BORDER, DANGER, onClick));
     }
 
+    // ---- Tombol mengambang (FAB) ----
+
+    /** Tombol bulat 56dp dengan bayangan lembut. */
+    static TextView fab(Context c, String emoji, int color, Runnable onClick) {
+        TextView t = iconCircle(c, emoji, 56, color);
+        t.setTextSize(22);
+        t.setElevation(dp(c, 6));
+        t.setClickable(true);
+        t.setOnClickListener(v -> onClick.run());
+        return t;
+    }
+
+    /** Kolom tombol mengambang di kanan bawah. */
+    static LinearLayout fabColumn(Context c, View... fabs) {
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.END);
+        for (int i = 0; i < fabs.length; i++) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(c, 56), dp(c, 56));
+            if (i > 0) p.topMargin = dp(c, 12);
+            col.addView(fabs[i], p);
+        }
+        return col;
+    }
+
+    /** Pasang tombol mengambang di kanan bawah layar Activity (setelah setContentView/screen). */
+    static void addFabs(Activity a, View... fabs) {
+        ViewGroup content = a.findViewById(android.R.id.content);
+        android.widget.FrameLayout.LayoutParams p = new android.widget.FrameLayout.LayoutParams(WRAP, WRAP,
+                Gravity.END | Gravity.BOTTOM);
+        p.setMargins(0, 0, dp(a, 16), dp(a, 20));
+        content.addView(fabColumn(a, fabs), p);
+    }
+
     // ---- Input ----
 
     /** Beri gaya kotak membulat 12dp, border #CBD5E1, padding nyaman; border teal saat fokus. */
@@ -485,21 +520,24 @@ final class Ui {
 
     // ---- Layar ----
 
-    /** Kepala bersih berwarna teal (menyatu dengan status bar). onBack == null: tanpa tombol kembali. */
+    /** Kepala bersih berwarna teal (menyatu dengan status bar). Selalu menampilkan logo; onBack != null: logo bisa diketuk untuk kembali. */
     static Header header(Context c, String title, String subtitle, Runnable onBack) {
         LinearLayout h = new LinearLayout(c);
         h.setOrientation(LinearLayout.HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL);
         h.setBackground(headerShape(c));
         h.setPadding(dp(c, 16), dp(c, 12), dp(c, 16), dp(c, 18));
+        // Logo NESTLY (latar transparan, menyatu dengan header). Bila ada onBack, mengetuk logo = kembali.
+        ImageView logo = new ImageView(c);
+        logo.setImageResource(R.drawable.logo_header);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logo.setAdjustViewBounds(true);
+        logo.setContentDescription(onBack != null ? "Kembali" : "NESTLY");
         if (onBack != null) {
-            TextView back = tv(c, "←", 24, Color.WHITE, true);
-            back.setGravity(Gravity.CENTER);
-            back.setContentDescription("Kembali");
-            back.setClickable(true);
-            back.setOnClickListener(v -> onBack.run());
-            h.addView(back, margins(c, dp(c, 40), dp(c, 40), 0, 0, 8, 0));
+            logo.setClickable(true);
+            logo.setOnClickListener(v -> onBack.run());
         }
+        h.addView(logo, margins(c, dp(c, 36), dp(c, 42), 0, 0, 12, 0));
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
         TextView t = tv(c, title, 20, Color.WHITE, true);
@@ -539,8 +577,8 @@ final class Ui {
         return h;
     }
 
-    /** Kompatibel dengan kode lama: halaman dengan kepala "Jaga Keluarga". */
-    static void page(Activity a, LinearLayout content) { screen(a, "Jaga Keluarga", null, null, content); }
+    /** Kompatibel dengan kode lama: halaman dengan kepala "NESTLY". */
+    static void page(Activity a, LinearLayout content) { screen(a, "NESTLY", null, null, content); }
 
     /** Dialog pilihan: pesan di atas, tombol pilihan di bawahnya. (setMessage dan setItems tidak bisa dipakai bersamaan: daftar pilihan tidak tampil.) */
     static void choose(Activity a, String title, String message, String[] labels, java.util.function.IntConsumer onPick) {

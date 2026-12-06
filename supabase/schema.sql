@@ -784,3 +784,21 @@ begin
     if f.proname not like '\_%' then execute format('grant execute on function %s to authenticated', f.sig); end if;
   end loop;
 end $$;
+
+
+-- ===== v1.26: hemat baterai HP anak — satu panggilan menggantikan get_device + report_state + fetch_commands =====
+-- (aplikasi otomatis memakai 3 panggilan lama bila fungsi ini belum ada, jadi aman dijalankan kapan saja)
+create or replace function public.child_sync(p_id uuid, p_lat double precision, p_lon double precision,
+  p_acc real, p_loc_age int, p_battery int, p_charging boolean, p_admin boolean, p_overlay boolean, p_usage jsonb)
+returns json language plpgsql security definer set search_path = public as $$
+declare dev json; cmds json;
+begin
+  dev := get_device(p_id);   -- null bila perangkat sudah dihapus / bukan milik pemanggil
+  if dev is null then return json_build_object('device', null, 'commands', '[]'::json); end if;
+  perform report_state(p_id, p_lat, p_lon, p_acc, p_loc_age, p_battery, p_charging, p_admin, p_overlay, p_usage);
+  cmds := fetch_commands(p_id);
+  return json_build_object('device', dev, 'commands', cmds);
+end $$;
+
+revoke all on function public.child_sync(uuid, double precision, double precision, real, int, int, boolean, boolean, boolean, jsonb) from public, anon, authenticated;
+grant execute on function public.child_sync(uuid, double precision, double precision, real, int, int, boolean, boolean, boolean, jsonb) to authenticated;
