@@ -31,6 +31,26 @@ final class Owner {
         }
     }
 
+    /**
+     * Bila kunci otomatis offline aktif: cegah anak mematikan data seluler dan mode pesawat dari Pengaturan/Pengaturan Cepat.
+     * Hanya berlaku bila Device Owner. Wi-Fi tetap bisa diatur (HP kembali online lewat Wi-Fi/data bila perlu).
+     */
+    static void netRestrict(Context c, boolean on) {
+        DevicePolicyManager d = c.getSystemService(DevicePolicyManager.class);
+        if (!d.isDeviceOwnerApp(c.getPackageName())) return;
+        ComponentName a = new ComponentName(c, AdminReceiver.class);
+        for (String r : netRestrictions()) {
+            try { if (on) d.addUserRestriction(a, r); else d.clearUserRestriction(a, r); } catch (Exception ignored) { }
+        }
+    }
+
+    private static java.util.List<String> netRestrictions() {
+        java.util.List<String> l = new java.util.ArrayList<>();
+        l.add(UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS);
+        if (Build.VERSION.SDK_INT >= 28) l.add(UserManager.DISALLOW_AIRPLANE_MODE);
+        return l;
+    }
+
     /** Matikan/hidupkan status bar (panel notifikasi dan Pengaturan Cepat). Hanya berlaku bila Device Owner. */
     static void statusBar(Context c, boolean disabled) {
         DevicePolicyManager d = c.getSystemService(DevicePolicyManager.class);
@@ -51,6 +71,9 @@ final class Owner {
             try { d.setUserControlDisabledPackages(a, Collections.emptyList()); } catch (Exception ignored) { }
         }
         for (String r : BLOCKED) {
+            try { d.clearUserRestriction(a, r); } catch (Exception ignored) { }
+        }
+        for (String r : netRestrictions()) {
             try { d.clearUserRestriction(a, r); } catch (Exception ignored) { }
         }
         try { d.clearDeviceOwnerApp(pkg); } catch (Exception ignored) { }

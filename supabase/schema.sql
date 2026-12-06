@@ -755,6 +755,17 @@ begin
   update devices set allowed_apps = p_apps where id = p_id;
 end $$;
 
+-- ===== v1.24: kunci otomatis bila HP anak offline (anak mematikan data/Wi-Fi/mode pesawat agar tidak bisa dikunci jarak jauh) =====
+alter table public.devices add column if not exists offline_lock_min int not null default 0;
+
+create or replace function public.set_offline_lock(p_id uuid, p_min int) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _is_parent(p_id);
+  if p_min < 0 or p_min > 1440 then raise exception 'menit tidak valid'; end if;
+  update devices set offline_lock_min = p_min where id = p_id;
+end $$;
+
 -- hanya pengguna yang sudah masuk yang boleh memanggil
 do $$
 declare f record;
@@ -763,7 +774,7 @@ begin
     where n.nspname = 'public' and p.proname in ('_is_parent','_is_child','create_pair_code','pair_device',
       'list_devices','get_device','get_history','get_alerts','set_lock','send_command','set_rules',
       'remove_device','watch_device','report_state','report_media','fetch_commands','add_alert','get_requests','answer_time','request_time',
-      'child_start_pair','child_pair_status','claim_child','set_perms_hidden','media_can_write','media_can_read','report_apps','get_apps','set_allowed_apps','chat_send','chat_fetch','_chat_ctx',
+      'child_start_pair','child_pair_status','claim_child','set_perms_hidden','media_can_write','media_can_read','report_apps','get_apps','set_allowed_apps','set_offline_lock','chat_send','chat_fetch','_chat_ctx',
       'create_family_invite','join_family','family_info','leave_family','_my_family','_gen_code')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);

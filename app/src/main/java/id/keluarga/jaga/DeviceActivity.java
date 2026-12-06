@@ -90,6 +90,7 @@ public class DeviceActivity extends Activity {
         });
         Ui.button(l, "📍 Zona (Rumah, Sekolah, dll.)", this::zonesDialog);
         Ui.button(l, "📱 Aplikasi yang boleh dibuka saat terkunci", () -> startActivity(new Intent(this, AppsActivity.class).putExtra("id", id)));
+        Ui.button(l, "📴 Kunci otomatis bila HP anak offline", this::offlineLock);
         Ui.button(l, "⚙️ Jam tidur", this::rules);
         Ui.button(l, "Hapus perangkat ini", this::remove);
         usage = Ui.text(l, "", 14);
@@ -250,6 +251,23 @@ public class DeviceActivity extends Activity {
             Chat.add(this, id, true, text);
             ok.run();
         }));
+    }
+
+    private void offlineLock() {
+        final String[] names = {"Mati", "10 menit", "30 menit", "1 jam", "2 jam"};
+        final int[] vals = {0, 10, 30, 60, 120};
+        int cur = dev == null ? 0 : dev.optInt("offline_lock_min", 0), sel = 0;
+        for (int i = 0; i < vals.length; i++) if (vals[i] == cur) sel = i;
+        new android.app.AlertDialog.Builder(this).setTitle("Kunci otomatis bila HP anak offline")
+                .setSingleChoiceItems(names, sel, (d, w) -> {
+                    d.dismiss();
+                    Ui.run(this, () -> {
+                        Api.rpc(this, "set_offline_lock", Api.args("p_id", id, "p_min", vals[w]));
+                        done(vals[w] == 0 ? "Kunci otomatis offline dimatikan"
+                                : "HP anak terkunci otomatis bila offline lebih dari " + names[w]
+                                + " dan terbuka lagi saat tersambung (bila tidak sedang dikunci). Wi-Fi/data mati, mode pesawat, atau gangguan sinyal ikut dihitung.");
+                    });
+                }).setNegativeButton("Batal", null).show();
     }
 
     private void togglePerms() {

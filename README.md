@@ -114,6 +114,22 @@ Ini sengaja **tidak dibuat diam-diam**:
 
 Cocok untuk menemukan HP yang tertinggal (lihat sekeliling lewat kamera, atau dengar suara sekitar), bukan untuk memantau diam-diam.
 
+### Kunci otomatis bila HP anak offline (v1.24)
+Celah: saat HP tidak terkunci, anak mematikan data seluler/Wi-Fi/mode pesawat sehingga perintah kunci dari orang tua tidak sampai. Kini orang tua dapat memilih di layar anak: **📴 Kunci otomatis bila HP anak offline** (Mati / 10 menit / 30 menit / 1 jam / 2 jam). Bila HP anak tidak berhasil terhubung ke server selama itu, HP **terkunci sendiri** (jam tidur juga sudah berjalan offline) dan terbuka otomatis begitu tersambung lagi, kecuali sedang dikunci orang tua.
+- Layar kunci offline punya tombol **📶 Nyalakan internet** yang membuka panel Wi-Fi/data kecil selama 25 detik (tanpa membuka Pengaturan penuh), agar anak tidak terkunci selamanya. Bila anak berpindah ke layar lain dari panel, kunci langsung kembali. Perlu Aksesibilitas (langkah 8).
+- Bila perangkat dipasang sebagai **Device Owner** (QR setup), saat fitur ini aktif anak juga tidak bisa mematikan data seluler dan mode pesawat dari Pengaturan/Pengaturan Cepat.
+- Pertimbangkan: tempat tanpa sinyal (lift, bawah tanah, pesawat) atau gangguan server juga memicu kunci setelah batas waktu; pilih batas yang wajar. Hitungan dimulai dari terakhir kali berhasil terhubung dan tidak bisa dicurangi dengan mengubah jam HP.
+- Jalankan ulang `supabase/schema.sql` (kolom `offline_lock_min`, fungsi `set_offline_lock`).
+
+### Langkah 8 (Aksesibilitas) tidak tercentang (v1.23)
+Penjaga Pengaturan sengaja menutup layar Aksesibilitas begitu aktif (layar itu menampilkan nama "Jaga Keluarga"), sehingga membuka langkah 8 setelah aktif terlihat seperti aplikasi crash dan langsung kembali ke layar utama. Kini langkah 8 tercentang ✅ bila layanannya sedang berjalan atau terdaftar di Aksesibilitas (dibaca per komponen, tidak lagi sekadar mencari teks), dan mengetuknya setelah aktif hanya menampilkan pesan "Sudah aktif" tanpa membuka Aksesibilitas. Untuk mematikan: lepas perangkat dari aplikasi orang tua.
+
+### Kunci langsung kembali di Android 15 (v1.22)
+Laporan: setelah masuk WhatsApp, anak bisa menekan Recents/Home dan memakai HP seperti tidak terkunci. Penyebab yang dicurigai: deteksi aplikasi yang tampil lewat "Akses data pemakaian" terlambat atau basi di Android 15. Kini, bila **Penjaga Pengaturan (langkah 8, Aksesibilitas)** aktif, aplikasi yang tampil dibaca langsung dari Aksesibilitas: begitu anak pindah ke aplikasi yang tidak diizinkan (Home, Recents, aplikasi lain), layar kunci dipasang seketika; panel notifikasi, keyboard, menu berbagi, dan dialog izin tidak dihitung sebagai pindah. Tanpa Aksesibilitas aplikasi memakai cara lama (Akses data pemakaian). **Aktifkan langkah 8 di HP anak** agar fitur aplikasi-diizinkan aman.
+
+### Kunci kembali lebih cepat dari aplikasi yang diizinkan (v1.21)
+Selama anak berada di aplikasi yang diizinkan, pemeriksaan dilakukan tiap 0,5 detik (sebelumnya 2 detik), sehingga layar kunci langsung kembali begitu anak menekan Home/Recents atau pindah ke aplikasi lain. Aplikasi juga dibuka lebih dulu sebelum layar kunci disembunyikan.
+
 ### Aplikasi yang boleh dibuka saat terkunci (v1.20)
 Di layar anak (HP orang tua) ada tombol **📱 Aplikasi yang boleh dibuka saat terkunci**: daftar semua aplikasi di HP anak (dikirim HP anak tiap ±5 menit atau saat berubah), dengan kotak cari. Yang dicentang muncul sebagai tombol di layar kunci; setelah diketuk aplikasinya terbuka dan layar kunci menyingkir selama anak berada di aplikasi itu. Begitu anak pindah ke aplikasi lain (atau Home/Recents), layar kunci terpasang lagi dalam ±2 detik. Layar sistem seperti menu berbagi, dialog izin, dan pemilih file tidak dianggap pindah. Musik/video dari aplikasi lain tetap dibisukan saat terkunci.
 - Syarat di HP anak: izin **Akses data pemakaian** (langkah 5), karena itu cara layar kunci tahu aplikasi mana yang tampil. Tanpa izin itu, tombol aplikasi tidak muncul dan kunci tetap total.

@@ -14,6 +14,8 @@ import android.widget.LinearLayout;
 /** Layar "HP dikunci". Tidak ada jalan keluar ke aplikasi lain (tombol telepon dihapus sejak v1.19). */
 final class LockOverlay {
     private final Context c;
+    static volatile boolean offline;      // terkunci otomatis karena offline
+    static volatile long panelStart, panelUntil;
     private android.view.View view;
     private String builtSig = "";
     private long graceUntil;
@@ -34,7 +36,7 @@ final class LockOverlay {
             if (view != null) { chatStop(); try { wm.removeView(view); } catch (Exception ignored) { } view = null; }
             return;
         }
-        String sig = Store.get(c, "allowed_apps");
+        String sig = Store.get(c, "allowed_apps") + "|" + (offline ? "1" : "0");
         if (view != null) {
             if (sig.equals(builtSig)) return;
             chatStop(); // pilihan aplikasi berubah: bangun ulang layar kunci
@@ -45,9 +47,10 @@ final class LockOverlay {
         LinearLayout l = Ui.column(c);
         l.setGravity(Gravity.CENTER);
         l.setBackgroundColor(Color.rgb(15, 118, 110));
-        android.widget.TextView t = Ui.text(l, "🔒\nHP dikunci oleh orang tua", 24);
+        android.widget.TextView t = Ui.text(l, offline ? "🔒\nHP dikunci otomatis\nTidak ada internet ke HP orang tua" : "🔒\nHP dikunci oleh orang tua", 24);
         t.setTextColor(Color.WHITE);
         t.setGravity(Gravity.CENTER);
+        if (offline) Ui.button(l, "📶 Nyalakan internet", this::openNet);
         addAllowedApps(l);
         Ui.button(l, "⏰ Minta tambahan waktu", () -> ChildActions.requestTime(c));
         android.widget.EditText et = new android.widget.EditText(c);
@@ -145,9 +148,10 @@ final class LockOverlay {
 
     /** Aplikasi pilihan orang tua yang boleh dibuka saat terkunci (tombol peluncur). */
     private void addAllowedApps(LinearLayout l) {
-        if (!new Foreground(c).available()) return; // tanpa Akses data pemakaian, penutup tidak bisa tahu kapan anak keluar dari aplikasi
+        if (!GuardService.connected && !new Foreground(c).available()) return; // tanpa Aksesibilitas / Akses data pemakaian, tidak bisa tahu kapan anak keluar dari aplikasi
         try {
-            org.json.JSONArray a = new org.json.JSONArray(builtSig.isEmpty() ? "[]" : builtSig);
+            String raw = Store.get(c, "allowed_apps");
+            org.json.JSONArray a = new org.json.JSONArray(raw.isEmpty() ? "[]" : raw);
             android.content.pm.PackageManager pm = c.getPackageManager();
             boolean header = false;
             for (int i = 0; i < a.length(); i++) {
@@ -169,11 +173,22 @@ final class LockOverlay {
 
     private void launch(String pkg) {
         graceUntil = SystemClock.elapsedRealtime() + 4000; // beri waktu aplikasi tampil sebelum diperiksa
-        show(false);
-        try {
+        GuardService.graceUntil = graceUntil;
+        try { // buka dulu selagi penutup masih tampil (izin "tampil di atas aplikasi lain" masih berlaku), baru sembunyikan
             Intent it = c.getPackageManager().getLaunchIntentForPackage(pkg);
             if (it != null) c.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Exception ignored) { }
+        show(false);
+    }
+
+    /** Buka panel internet (Wi-Fi / data seluler) selama 25 detik agar HP bisa online lagi walau terkunci otomatis. */
+    private void openNet() {
+        long now = SystemClock.elapsedRealtime();
+        panelStart = now;
+        panelUntil = now + 25000;
+        try { c.startActivity(new Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (Exception e) { panelUntil = 0; return; }
+        show(false);
     }
 
     /** 4 detik setelah anak menekan tombol aplikasi. */

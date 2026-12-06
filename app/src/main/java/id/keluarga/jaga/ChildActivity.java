@@ -152,9 +152,16 @@ public class ChildActivity extends Activity {
         return ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), getPackageName()) == AppOpsManager.MODE_ALLOWED;
     }
 
+    /** Penjaga Pengaturan aktif? Layanan yang sedang berjalan dianggap aktif; selain itu baca daftar Aksesibilitas yang menyala. */
     private boolean guardOn() {
+        if (GuardService.connected) return true;
         String s = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        return s != null && s.contains(getPackageName()) && s.contains("GuardService");
+        if (s == null) return false;
+        for (String part : s.split(":")) {
+            android.content.ComponentName cn = android.content.ComponentName.unflattenFromString(part.trim());
+            if (cn != null && cn.getPackageName().equals(getPackageName()) && cn.getClassName().endsWith("GuardService")) return true;
+        }
+        return false;
     }
 
     private void step(LinearLayout l, boolean done, String label, Runnable action) {
@@ -252,7 +259,11 @@ public class ChildActivity extends Activity {
                 () -> requestPermissions(new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, 7));
 
         step(l, guardOn(), "8. Penjaga Pengaturan (Aksesibilitas): mencegah Pengaturan HP dipakai untuk mencopot aplikasi ini",
-                () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+                () -> {
+                    if (guardOn()) { // layar Aksesibilitas sengaja ditutup penjaga ini agar anak tidak bisa mematikannya
+                        Ui.toast(this, "Sudah aktif ✅. Layar Aksesibilitas memang langsung ditutup oleh penjaga; untuk mematikannya, orang tua melepas perangkat ini dari aplikasi orang tua.");
+                    } else startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                });
 
         Ui.button(l, "💾 Simpan & sembunyikan menu izin", this::hidePerms);
         Ui.text(l, "Untuk berhenti dipantau, minta orang tua menghapus perangkat ini dari aplikasinya.", 13);

@@ -73,6 +73,7 @@ public class ChildService extends Service implements LocationListener {
             lm = getSystemService(LocationManager.class);
             overlay = new LockOverlay(this);
             fg = new Foreground(this);
+            inst = this;
             listen(false);
             h.post(tick);
             h.post(guard);
@@ -126,7 +127,11 @@ public class ChildService extends Service implements LocationListener {
         @Override public void run() {
             if (stopped) return;
             boolean bonus = System.currentTimeMillis() < Store.p(ChildService.this).getLong("bonus_until", 0);
-            boolean lock = (Store.p(ChildService.this).getBoolean("locked", false) || isSleepTime()) && !bonus;
+            // Kunci otomatis bila tidak bisa terhubung ke server terlalu lama (anak mematikan data/Wi-Fi agar tak bisa dikunci jarak jauh)
+            int offMin = Store.p(ChildService.this).getInt("offline_min", 0);
+            boolean offlineLock = offMin > 0 && SystemClock.elapsedRealtime() - lastOk > offMin * 60000L;
+            LockOverlay.offline = offlineLock;
+            boolean lock = (Store.p(ChildService.this).getBoolean("locked", false) || isSleepTime() || offlineLock) && !bonus;
             boolean was = Store.p(ChildService.this).getBoolean("was_locked", false);
             if (lock != was) {
                 Store.p(ChildService.this).edit().putBoolean("was_locked", lock).apply();
@@ -142,24 +147,28 @@ public class ChildService extends Service implements LocationListener {
                 if (fg.available()) exempt = isDialer(fg.top());
                 else exempt = true; // tanpa izin Akses data pemakaian: layar kunci dilepas selama panggilan
             }
-            // Aplikasi pilihan orang tua (mis. WhatsApp) tetap bisa dibuka saat terkunci; perlu izin Akses data pemakaian
+            // Aplikasi pilihan orang tua (mis. WhatsApp) tetap bisa dibuka saat terkunci.
+            // Aplikasi yang sedang tampil diketahui dari layanan Aksesibilitas (langsung, akurat di Android 15) bila aktif,
+            // jika tidak dari Akses data pemakaian.
             boolean allowExempt = false;
-            if (lock && !exempt && fg.available()) {
-                java.util.Set<String> ok = allowedApps();
-                if (!ok.isEmpty()) {
-                    if (overlay.grace()) allowExempt = true;
-                    else {
-                        String top = fg.top();
-                        allowExempt = ok.contains(top) || (lastAllowExempt && isNeutral(top));
-                    }
+            java.util.Set<String> ok = allowedApps();
+            GuardService.allowedPkgs = ok;
+            if (lock && !exempt && !ok.isEmpty() && (GuardService.connected || fg.available())) {
+                if (overlay.grace()) allowExempt = true;
+                else if (SystemClock.elapsedRealtime() >= forceLockUntil) {
+                    String top = GuardService.connected && !GuardService.activePkg.isEmpty() ? GuardService.activePkg : fg.top();
+                    allowExempt = ok.contains(top) || (lastAllowExempt && neutralPkg(getPackageName(), top));
                 }
             }
+            GuardService.allowMode = allowExempt;
             lastAllowExempt = allowExempt;
-            overlay.show(lock && !exempt && !allowExempt);
+            boolean panelExempt = lock && SystemClock.elapsedRealtime() < LockOverlay.panelUntil; // panel internet singkat saat kunci offline
+            overlay.show(lock && !exempt && !allowExempt && !panelExempt);
             quiet(lock && !allowExempt);
             GuardService.locked = lock;
             if (lock != statusBarOff) { statusBarOff = lock; Owner.statusBar(ChildService.this, lock); } // Device Owner: tanpa panel notifikasi/Pengaturan Cepat saat dikunci
-            h.postDelayed(this, 2000);
+            // Selama anak berada di aplikasi yang diizinkan, periksa lebih sering agar kunci langsung kembali begitu ia keluar
+            h.postDelayed(this, allowExempt ? 500 : 2000);
         }
     };
 
@@ -200,6 +209,8 @@ public class ChildService extends Service implements LocationListener {
     }
 
     private boolean lastAllowExempt;
+    private volatile long lastOk = SystemClock.elapsedRealtime(); // terakhir kali berhasil terhubung ke server
+    private Boolean netRestricted;
     private String allowedRaw = "";
     private java.util.Set<String> allowedSet = new java.util.HashSet<>();
 
@@ -216,10 +227,20 @@ public class ChildService extends Service implements LocationListener {
         return allowedSet;
     }
 
-    /** Layar sistem yang muncul di tengah pemakaian aplikasi (berbagi, izin, pemilih file): tidak mengubah status. */
-    private boolean isNeutral(String pkg) {
+    static volatile ChildService inst;
+    private volatile long forceLockUntil;
+
+    /** Dipanggil GuardService saat anak berpindah ke aplikasi yang tidak diizinkan: pasang kunci sekarang juga. */
+    void relock() {
+        forceLockUntil = SystemClock.elapsedRealtime() + 1500;
+        h.removeCallbacks(guard);
+        h.post(guard);
+    }
+
+    /** Layar sistem yang muncul di tengah pemakaian aplikasi (berbagi, izin, pemilih file, panel notifikasi): tidak mengubah status. */
+    static boolean neutralPkg(String own, String pkg) {
         if (pkg == null || pkg.isEmpty()) return true;
-        return pkg.equals(getPackageName()) || pkg.equals("android") || pkg.equals("com.android.systemui")
+        return pkg.equals(own) || pkg.equals("android") || pkg.equals("com.android.systemui")
                 || pkg.contains("intentresolver") || pkg.contains("permissioncontroller") || pkg.contains("documentsui");
     }
 
@@ -284,8 +305,12 @@ public class ChildService extends Service implements LocationListener {
                 Object o = Api.rpc(this, "get_device", Api.args("p_id", id));
                 if (o == JSONObject.NULL) { h.post(this::unpair); return; }
                 JSONObject d = (JSONObject) o;
+                lastOk = SystemClock.elapsedRealtime();
+                boolean netOn = d.optInt("offline_lock_min", 0) > 0;
+                if (netRestricted == null || netRestricted != netOn) { netRestricted = netOn; Owner.netRestrict(this, netOn); }
                 if (d.optBoolean("watching")) h.post(this::watch);
                 Store.p(this).edit()
+                        .putInt("offline_min", d.optInt("offline_lock_min", 0))
                         .putBoolean("locked", d.optBoolean("locked"))
                         .putString("sleep_start", d.optString("sleep_start"))
                         .putString("sleep_end", d.optString("sleep_end"))
@@ -454,6 +479,7 @@ public class ChildService extends Service implements LocationListener {
 
     @Override public void onDestroy() {
         stopped = true;
+        if (inst == this) inst = null;
         h.removeCallbacksAndMessages(null);
         if (lm != null) lm.removeUpdates(this);
         if (overlay != null) overlay.show(false);

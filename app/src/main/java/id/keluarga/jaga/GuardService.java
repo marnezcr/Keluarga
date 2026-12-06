@@ -15,18 +15,52 @@ import android.view.accessibility.AccessibilityNodeInfo;
  */
 public class GuardService extends AccessibilityService {
     static volatile boolean locked;
+    static volatile boolean connected, allowMode;
+    static volatile String activePkg = "";
+    static volatile java.util.Set<String> allowedPkgs = new java.util.HashSet<>();
+    static volatile long graceUntil;
     private long lastBounce;
     private String label = "Jaga Keluarga";
 
+    @Override public boolean onUnbind(android.content.Intent i) { connected = false; return super.onUnbind(i); }
+
     @Override protected void onServiceConnected() {
+        connected = true;
         try { label = String.valueOf(getApplicationInfo().loadLabel(getPackageManager())); } catch (Exception ignored) { }
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e == null || e.getPackageName() == null) return;
         if (Store.get(this, "device").isEmpty()) return;
+        // Aplikasi yang sedang tampil: dasar untuk "aplikasi yang diizinkan" saat HP terkunci
+        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            String act = null;
+            try {
+                AccessibilityNodeInfo r = getRootInActiveWindow();
+                if (r != null && r.getPackageName() != null) act = r.getPackageName().toString();
+            } catch (Exception ignored) { }
+            if (act != null) {
+                activePkg = act;
+                long nowMs = SystemClock.elapsedRealtime();
+                // panel internet (kunci offline): bila anak keluar dari panel ke layar lain, kunci kembali seketika
+                if (locked && nowMs < LockOverlay.panelUntil && nowMs >= LockOverlay.panelStart + 3000
+                        && !act.contains("settings") && !ChildService.neutralPkg(getPackageName(), act)) {
+                    LockOverlay.panelUntil = 0;
+                    ChildService svc0 = ChildService.inst;
+                    if (svc0 != null) svc0.relock();
+                }
+                if (locked && allowMode && SystemClock.elapsedRealtime() >= graceUntil
+                        && !allowedPkgs.contains(act) && !ChildService.neutralPkg(getPackageName(), act)) {
+                    ChildService svc = ChildService.inst;
+                    if (svc != null) svc.relock(); // keluar dari aplikasi yang diizinkan: kunci kembali seketika
+                }
+            }
+        }
         String pkg = e.getPackageName().toString();
         if (!(pkg.contains("settings") || pkg.contains("packageinstaller") || pkg.contains("permissioncontroller"))) return;
+        // saat kunci offline: hanya panel internet kecil yang boleh dibuka dari Pengaturan, bukan layar Pengaturan penuh
+        String cls = e.getClassName() == null ? "" : e.getClassName().toString().toLowerCase();
+        if (locked && SystemClock.elapsedRealtime() < LockOverlay.panelUntil && cls.contains("panel")) return;
         boolean bounce = locked;
         if (!bounce) {
             try {
