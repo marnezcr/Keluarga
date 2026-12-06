@@ -4,12 +4,15 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.WindowManager;
+import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 /** Layar "HP dikunci". Tidak ada jalan keluar ke aplikasi lain (tombol telepon dihapus sejak v1.19). */
 final class LockOverlay {
@@ -31,6 +34,25 @@ final class LockOverlay {
 
     LockOverlay(Context c) { this.c = c; }
 
+    private Button lockBtn(LinearLayout l, String label, int fill, int stroke, int textColor, Runnable onClick) {
+        Button b = new Button(c);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setTextColor(textColor);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setStateListAnimator(null);
+        b.setMinimumHeight(Ui.dp(c, 46));
+        b.setPadding(Ui.dp(c, 16), Ui.dp(c, 11), Ui.dp(c, 16), Ui.dp(c, 11));
+        b.setBackground(Ui.roundBg(fill, stroke, stroke == 0 ? 0 : Ui.dp(c, 1), Ui.dp(c, 14)));
+        b.setOnClickListener(v -> onClick.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, Ui.dp(c, 10));
+        l.addView(b, lp);
+        return b;
+    }
+
     void show(boolean wanted) {
         WindowManager wm = c.getSystemService(WindowManager.class);
         boolean show = wanted && Settings.canDrawOverlays(c);
@@ -41,33 +63,63 @@ final class LockOverlay {
         String sig = Store.get(c, "allowed_apps") + "|" + (offline ? "1" : "0") + (canEnterCode ? "c" : "");
         if (view != null) {
             if (sig.equals(builtSig)) return;
-            chatStop(); // pilihan aplikasi berubah: bangun ulang layar kunci
+            chatStop();
             try { wm.removeView(view); } catch (Exception ignored) { }
             view = null;
         }
         builtSig = sig;
         LinearLayout l = Ui.column(c);
         l.setGravity(Gravity.CENTER);
-        l.setBackgroundColor(Color.rgb(15, 118, 110));
-        android.widget.TextView t = Ui.text(l, offline ? "🔒\nHP dikunci otomatis\nTidak ada internet ke HP orang tua" : "🔒\nHP dikunci oleh orang tua", 24);
+        l.setBackgroundColor(Ui.PRIMARY);
+
+        TextView icon = new TextView(c);
+        icon.setText("🔒");
+        icon.setTextSize(42);
+        icon.setGravity(Gravity.CENTER);
+        icon.setPadding(0, 0, 0, Ui.dp(c, 6));
+        l.addView(icon);
+
+        TextView t = new TextView(c);
+        t.setText(offline ? "HP Dikunci Otomatis" : "HP Dikunci Orang Tua");
+        t.setTextSize(23);
         t.setTextColor(Color.WHITE);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
-        if (offline) Ui.button(l, "📶 Nyalakan internet", this::openNet);
+        l.addView(t);
+
+        TextView sub = new TextView(c);
+        sub.setText(offline ? "Tidak ada koneksi internet ke HP orang tua" : "Istirahat sejenak, kamu tetap bisa menghubungi keluarga");
+        sub.setTextSize(14);
+        sub.setTextColor(Ui.PRIMARY_TINT);
+        sub.setGravity(Gravity.CENTER);
+        sub.setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 18));
+        l.addView(sub);
+
+        int glassFill = Color.argb(38, 255, 255, 255);
+        int glassStroke = Color.argb(90, 255, 255, 255);
+
+        if (offline) lockBtn(l, "📶 Nyalakan internet", Color.WHITE, 0, Ui.PRIMARY, this::openNet);
         if (canEnterCode) {
             android.widget.LinearLayout box = new android.widget.LinearLayout(c);
             box.setOrientation(LinearLayout.VERTICAL);
+            box.setBackground(Ui.roundBg(Color.argb(55, 0, 0, 0), glassStroke, Ui.dp(c, 1), Ui.dp(c, 14)));
+            box.setPadding(Ui.dp(c, 12), Ui.dp(c, 12), Ui.dp(c, 12), Ui.dp(c, 4));
             box.setVisibility(android.view.View.GONE);
             android.widget.EditText ce = new android.widget.EditText(c);
             ce.setHint("Kode dari orang tua (6 angka)");
-            ce.setHintTextColor(Color.rgb(200, 230, 225));
+            ce.setHintTextColor(Ui.PRIMARY_TINT);
             ce.setTextColor(Color.WHITE);
+            ce.setGravity(Gravity.CENTER);
+            ce.setTextSize(18);
             ce.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
             ce.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(7)});
-            box.addView(ce);
-            android.widget.Button ok = new android.widget.Button(c);
-            ok.setText("Buka");
-            ok.setAllCaps(false);
-            ok.setOnClickListener(v -> {
+            ce.setBackground(Ui.roundBg(Color.argb(40, 255, 255, 255), glassStroke, Ui.dp(c, 1), Ui.dp(c, 10)));
+            ce.setPadding(Ui.dp(c, 12), Ui.dp(c, 10), Ui.dp(c, 12), Ui.dp(c, 10));
+            LinearLayout.LayoutParams celp = new LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            celp.setMargins(0, 0, 0, Ui.dp(c, 10));
+            box.addView(ce, celp);
+            lockBtn(box, "Buka kunci sekarang", Color.WHITE, 0, Ui.PRIMARY, () -> {
                 String err = OfflineCode.tryUnlock(c, ce.getText().toString());
                 android.widget.Toast.makeText(c, err == null ? "Terbuka selama 30 menit" : err, android.widget.Toast.LENGTH_LONG).show();
                 if (err == null) {
@@ -76,43 +128,54 @@ final class LockOverlay {
                     if (svc != null) svc.kickGuard();
                 }
             });
-            box.addView(ok);
-            Ui.button(l, "🔑 Punya kode dari orang tua?", () ->
+            lockBtn(l, "🔑 Punya kode dari orang tua?", glassFill, glassStroke, Color.WHITE, () ->
                     box.setVisibility(box.getVisibility() == android.view.View.VISIBLE ? android.view.View.GONE : android.view.View.VISIBLE));
-            Ui.add(l, box);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.setMargins(0, 0, 0, Ui.dp(c, 10));
+            l.addView(box, blp);
         }
         addAllowedApps(l);
-        Ui.button(l, "⏰ Minta tambahan waktu", () -> ChildActions.requestTime(c));
+        lockBtn(l, "⏰ Minta tambahan waktu", glassFill, glassStroke, Color.WHITE, () -> ChildActions.requestTime(c));
+
         android.widget.EditText et = new android.widget.EditText(c);
         et.setHint("Tulis pesan untuk orang tua");
-        et.setHintTextColor(Color.rgb(200, 230, 225));
+        et.setHintTextColor(Ui.PRIMARY_TINT);
         et.setTextColor(Color.WHITE);
         et.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(150)});
+        et.setBackground(Ui.roundBg(Color.argb(40, 255, 255, 255), glassStroke, Ui.dp(c, 1), Ui.dp(c, 12)));
+        et.setPadding(Ui.dp(c, 14), Ui.dp(c, 10), Ui.dp(c, 14), Ui.dp(c, 10));
         et.setVisibility(android.view.View.GONE);
-        Ui.add(l, et);
-        android.widget.Button send = Ui.button(l, "Kirim pesan", () -> ChildActions.message(c, et.getText().toString(), () -> {
+        LinearLayout.LayoutParams etlp = new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        etlp.setMargins(0, 0, 0, Ui.dp(c, 8));
+        l.addView(et, etlp);
+
+        Button send = lockBtn(l, "Kirim pesan", Color.WHITE, 0, Ui.PRIMARY, () -> ChildActions.message(c, et.getText().toString(), () -> {
             et.setText("");
             et.setVisibility(android.view.View.GONE);
             ((android.view.inputmethod.InputMethodManager) c.getSystemService(Context.INPUT_METHOD_SERVICE))
                     .hideSoftInputFromWindow(et.getWindowToken(), 0);
         }));
         send.setVisibility(android.view.View.GONE);
-        Ui.button(l, "💬 Kirim pesan ke orang tua", () -> {
+
+        lockBtn(l, "💬 Kirim pesan ke orang tua", glassFill, glassStroke, Color.WHITE, () -> {
             boolean open = et.getVisibility() == android.view.View.VISIBLE;
             et.setVisibility(open ? android.view.View.GONE : android.view.View.VISIBLE);
             send.setVisibility(open ? android.view.View.GONE : android.view.View.VISIBLE);
             if (!open) et.requestFocus();
         });
+
         // Ruang keluarga: kakak/adik/orang tua lain bisa dihubungi dari layar kunci
         android.widget.LinearLayout panel = new android.widget.LinearLayout(c);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setVisibility(android.view.View.GONE);
         chatShown = 0;
-        chatLast = 0; // panel baru: muat ulang riwayat
+        chatLast = 0;
         chatList = new LinearLayout(c);
         chatList.setOrientation(LinearLayout.VERTICAL);
         chatEmpty = new android.widget.TextView(c);
-        chatEmpty.setTextColor(Color.rgb(204, 251, 241));
+        chatEmpty.setTextColor(Ui.PRIMARY_TINT);
         chatEmpty.setGravity(Gravity.CENTER);
         chatEmpty.setText("Memuat…");
         chatList.addView(chatEmpty);
@@ -151,24 +214,23 @@ final class LockOverlay {
         slp.setMargins(Ui.dp(c, 8), 0, 0, 0);
         fr.addView(fs, slp);
         LinearLayout.LayoutParams frlp = new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
-        frlp.setMargins(0, Ui.dp(c, 8), 0, 0);
+        frlp.setMargins(0, Ui.dp(c, 8), 0, Ui.dp(c, 10));
         panel.addView(fr, frlp);
-        Ui.button(l, "👨‍👩‍👧 Ruang keluarga (chat)", () -> {
+        lockBtn(l, "👨‍👩‍👧 Ruang keluarga (chat)", glassFill, glassStroke, Color.WHITE, () -> {
             boolean open = panel.getVisibility() == android.view.View.VISIBLE;
             panel.setVisibility(open ? android.view.View.GONE : android.view.View.VISIBLE);
             if (open) chatStop(); else { chatStart(); fi.requestFocus(); }
         });
         Ui.add(l, panel);
-        Ui.button(l, "🆘 Kirim SOS", () -> ChildActions.sos(c));
+        lockBtn(l, "🆘 Kirim SOS", Ui.DANGER_SOFT, Ui.DANGER_BORDER, Ui.DANGER, () -> ChildActions.sos(c));
         try {
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.OPAQUE);
-            lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE; // agar papan ketik tidak menutupi kolom pesan
-            // dibungkus ScrollView agar semua tombol dan ruang chat tetap terjangkau di layar kecil / saat papan ketik terbuka
+            lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
             android.widget.ScrollView root = new android.widget.ScrollView(c);
             root.setFillViewport(true);
-            root.setBackgroundColor(Color.rgb(15, 118, 110));
+            root.setBackgroundColor(Ui.PRIMARY);
             root.addView(l, new android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                     android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
             wm.addView(root, lp);
@@ -178,33 +240,47 @@ final class LockOverlay {
 
     /** Aplikasi pilihan orang tua yang boleh dibuka saat terkunci (tombol peluncur). */
     private void addAllowedApps(LinearLayout l) {
-        if (!GuardService.connected && !new Foreground(c).available()) return; // tanpa Aksesibilitas / Akses data pemakaian, tidak bisa tahu kapan anak keluar dari aplikasi
+        if (!GuardService.connected && !new Foreground(c).available()) return;
         try {
             String raw = Store.get(c, "allowed_apps");
             org.json.JSONArray a = new org.json.JSONArray(raw.isEmpty() ? "[]" : raw);
             android.content.pm.PackageManager pm = c.getPackageManager();
-            boolean header = false;
+            LinearLayout box = null;
             for (int i = 0; i < a.length(); i++) {
                 String pkg = a.optString(i);
                 Intent it = pm.getLaunchIntentForPackage(pkg);
                 if (it == null) continue;
-                if (!header) {
-                    android.widget.TextView h2 = Ui.text(l, "Aplikasi yang diizinkan orang tua:", 14);
-                    h2.setTextColor(Color.rgb(204, 251, 241));
+                if (box == null) {
+                    box = new LinearLayout(c);
+                    box.setOrientation(LinearLayout.VERTICAL);
+                    box.setBackground(Ui.roundBg(Color.argb(30, 255, 255, 255), Color.argb(70, 255, 255, 255), Ui.dp(c, 1), Ui.dp(c, 16)));
+                    box.setPadding(Ui.dp(c, 12), Ui.dp(c, 12), Ui.dp(c, 12), Ui.dp(c, 2));
+                    TextView h2 = new TextView(c);
+                    h2.setText("Aplikasi yang diizinkan orang tua");
+                    h2.setTextSize(13);
+                    h2.setTextColor(Ui.PRIMARY_TINT);
+                    h2.setTypeface(Typeface.DEFAULT_BOLD);
                     h2.setGravity(Gravity.CENTER);
-                    header = true;
+                    h2.setPadding(0, 0, 0, Ui.dp(c, 8));
+                    box.addView(h2);
                 }
                 String label;
                 try { label = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0))); } catch (Exception e) { label = pkg; }
-                Ui.button(l, "📱 " + label, () -> launch(pkg));
+                lockBtn(box, "📱 " + label, Color.WHITE, 0, Ui.PRIMARY, () -> launch(pkg));
+            }
+            if (box != null) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.setMargins(0, 0, 0, Ui.dp(c, 12));
+                l.addView(box, lp);
             }
         } catch (Exception ignored) { }
     }
 
     private void launch(String pkg) {
-        graceUntil = SystemClock.elapsedRealtime() + 4000; // beri waktu aplikasi tampil sebelum diperiksa
+        graceUntil = SystemClock.elapsedRealtime() + 4000;
         GuardService.graceUntil = graceUntil;
-        try { // buka dulu selagi penutup masih tampil (izin "tampil di atas aplikasi lain" masih berlaku), baru sembunyikan
+        try {
             Intent it = c.getPackageManager().getLaunchIntentForPackage(pkg);
             if (it != null) c.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Exception ignored) { }

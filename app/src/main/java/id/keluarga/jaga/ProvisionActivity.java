@@ -5,6 +5,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.graphics.Bitmap;
+import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
@@ -13,6 +14,7 @@ import android.view.Gravity;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import org.json.JSONObject;
 import java.security.MessageDigest;
 
@@ -23,29 +25,42 @@ public class ProvisionActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         LinearLayout l = Ui.column(this);
-        Ui.text(l, "Kunci permanen HP anak", 24);
-        Ui.text(l, "Dengan cara ini aplikasi tidak bisa dihentikan paksa, dicopot, atau di-reset dari Pengaturan.\n\n"
-                + "1. Reset pabrik HP anak (atau pakai HP baru). Cadangkan datanya dulu.\n"
-                + "2. Di layar pertama setup (Selamat datang / pilih bahasa), ketuk layar 6 kali sampai pemindai QR muncul.\n"
-                + "3. Pindai QR di bawah. HP mengunduh dan memasang aplikasi ini sendiri.\n"
-                + "4. Selesaikan setup, pasang akun Google seperti biasa, buka Jaga Keluarga > Ini HP Anak.\n\n"
-                + "Untuk melepas: hapus perangkat itu dari daftar anak di aplikasi ini.", 14);
-        EditText url = Ui.input(l, "Alamat unduh APK (https://...)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+
+        LinearLayout guideCard = Ui.addCard(l);
+        Ui.sectionTitle(guideCard, "CARA PEMASANGAN DEVICE OWNER");
+        Ui.mutedText(guideCard, "Dengan cara ini aplikasi tidak bisa dihentikan paksa, dicopot, atau di-reset dari Pengaturan.
+
+"
+                + "1. Reset pabrik HP anak (atau pakai HP baru). Cadangkan datanya dulu.
+"
+                + "2. Di layar pertama setup (Selamat datang / pilih bahasa), ketuk layar 6 kali sampai pemindai QR muncul.
+"
+                + "3. Pindai QR di bawah. HP mengunduh dan memasang aplikasi ini sendiri.
+"
+                + "4. Selesaikan setup, pasang akun Google seperti biasa, buka Jaga Keluarga > Ini HP Anak.
+
+"
+                + "Untuk melepas: hapus perangkat itu dari daftar anak di aplikasi ini.", 13);
+
+        LinearLayout formCard = Ui.addCard(l);
+        Ui.sectionTitle(formCard, "KONFIGURASI QR SETUP");
+        EditText url = Ui.input(formCard, "Alamat unduh APK (https://...)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         url.setText(Store.get(this, "prov_url"));
-        EditText ssid = Ui.input(l, "Nama Wi-Fi (agar HP anak bisa mengunduh)", InputType.TYPE_CLASS_TEXT);
+        EditText ssid = Ui.input(formCard, "Nama Wi-Fi (agar HP anak bisa mengunduh)", InputType.TYPE_CLASS_TEXT);
         ssid.setText(Store.get(this, "prov_ssid"));
-        EditText pass = Ui.input(l, "Kata sandi Wi-Fi (kosongkan bila tanpa sandi)", InputType.TYPE_CLASS_TEXT);
-        Ui.button(l, "Buat QR", () -> {
+        EditText pass = Ui.input(formCard, "Kata sandi Wi-Fi (kosongkan bila tanpa sandi)", InputType.TYPE_CLASS_TEXT);
+        Ui.primaryButton(formCard, "Buat QR Setup", () -> {
             String u = url.getText().toString().trim(), s = ssid.getText().toString().trim(), p = pass.getText().toString();
             if (!u.startsWith("https://") && !u.startsWith("http://")) { Ui.toast(this, "Isi alamat unduh APK dahulu"); return; }
             Store.put(this, "prov_url", u);
             Store.put(this, "prov_ssid", s);
             make(u, s, p);
         });
+
         out = new LinearLayout(this);
         out.setOrientation(LinearLayout.VERTICAL);
         Ui.add(l, out);
-        Ui.page(this, l);
+        Ui.pageWithHeader(this, "Kunci Permanen", "Setup Device Owner via QR", true, l);
     }
 
     private void make(String url, String ssid, String pass) {
@@ -63,13 +78,17 @@ public class ProvisionActivity extends Activity {
             }
             Bitmap bmp = Qr.make(j.toString(), 900);
             out.removeAllViews();
+            LinearLayout qrCard = Ui.addCard(out);
+            Ui.sectionTitle(qrCard, "QR PROVISIONING SIAP DIPINDAI");
             ImageView iv = new ImageView(this);
             iv.setImageBitmap(bmp);
             iv.setAdjustViewBounds(true);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 320), Ui.dp(this, 320));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 300), Ui.dp(this, 300));
             lp.gravity = Gravity.CENTER_HORIZONTAL;
-            out.addView(iv, lp);
-            Ui.text(out, "Pindai QR ini dari layar setup HP anak. Jangan bagikan QR ini: isinya memuat sandi Wi-Fi.", 14);
+            lp.setMargins(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
+            qrCard.addView(iv, lp);
+            TextView warn = Ui.mutedText(qrCard, "Pindai QR ini dari layar setup HP anak. Jangan bagikan QR ini: isinya memuat sandi Wi-Fi.", 13);
+            warn.setTypeface(Typeface.DEFAULT_BOLD);
         } catch (Exception e) {
             Ui.toast(this, "Gagal membuat QR: " + e.getMessage());
         }

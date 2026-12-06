@@ -1,7 +1,6 @@
 package id.keluarga.jaga;
 
 import android.app.Activity;
-import android.graphics.Color;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -37,30 +36,29 @@ public class AppsActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setFitsSystemWindows(true);
-        int p = Ui.dp(this, 12);
-        root.setPadding(p, p, p, p);
+        root.setBackgroundColor(Ui.BG_MAIN);
 
-        TextView t = new TextView(this);
-        t.setText("📱 Aplikasi yang boleh dibuka saat terkunci");
-        t.setTextSize(20);
-        root.addView(t);
-        info = new TextView(this);
-        info.setTextSize(12);
-        info.setTextColor(Color.GRAY);
-        info.setText("Memuat daftar aplikasi dari HP anak…");
-        root.addView(info);
+        Ui.header(this, root, "Aplikasi Diizinkan", "Tetap bisa dibuka saat HP terkunci", true);
 
-        search = new EditText(this);
-        search.setHint("Cari aplikasi");
+        LinearLayout body = Ui.column(this);
+        info = Ui.mutedText(body, "Memuat daftar aplikasi dari HP anak…", 13);
+
+        search = Ui.input(body, "🔍 Cari nama atau paket aplikasi", android.text.InputType.TYPE_CLASS_TEXT);
         search.setSingleLine(true);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { applyFilter(); }
             @Override public void afterTextChanged(Editable s) { }
         });
-        root.addView(search);
+
+        LinearLayout listCard = new LinearLayout(this);
+        listCard.setOrientation(LinearLayout.VERTICAL);
+        listCard.setBackground(Ui.roundBg(Ui.BG_CARD, Ui.BORDER_SOFT, Ui.dp(this, 1), Ui.dp(this, 16)));
+        listCard.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
 
         ListView lv = new ListView(this);
+        lv.setDivider(new android.graphics.drawable.ColorDrawable(Ui.BORDER_SOFT));
+        lv.setDividerHeight(Ui.dp(this, 1));
         adapter = new BaseAdapter() {
             @Override public int getCount() { return shown.size(); }
             @Override public Object getItem(int i) { return shown.get(i); }
@@ -71,8 +69,9 @@ public class AppsActivity extends Activity {
                 cb.setOnClickListener(null);
                 cb.setText(a[1]);
                 cb.setTag(a[0]);
-                cb.setTextSize(16);
-                cb.setPadding(Ui.dp(AppsActivity.this, 4), Ui.dp(AppsActivity.this, 10), 0, Ui.dp(AppsActivity.this, 10));
+                cb.setTextSize(15);
+                cb.setTextColor(Ui.TEXT_MAIN);
+                cb.setPadding(Ui.dp(AppsActivity.this, 6), Ui.dp(AppsActivity.this, 12), 0, Ui.dp(AppsActivity.this, 12));
                 cb.setChecked(checked.contains(a[0]));
                 cb.setOnClickListener(x -> {
                     String pkg = (String) x.getTag();
@@ -83,15 +82,20 @@ public class AppsActivity extends Activity {
             }
         };
         lv.setAdapter(adapter);
-        root.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        listCard.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        Ui.button(root, "Simpan", this::save);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        cardLp.setMargins(0, 0, 0, Ui.dp(this, 12));
+        body.addView(listCard, cardLp);
+
+        Ui.primaryButton(body, "Simpan Pilihan", this::save);
+        root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
         load();
     }
 
     private void updateInfo() {
-        info.setText("Dicentang = tetap bisa dibuka anak saat HP terkunci (tombolnya muncul di layar kunci). "
+        info.setText("Dicentang = tetap bisa dibuka anak saat HP terkunci. "
                 + checked.size() + " dipilih. Butuh izin “Akses data pemakaian” (langkah 5) di HP anak.");
     }
 
@@ -123,7 +127,8 @@ public class AppsActivity extends Activity {
                     applyFilter();
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> info.setText("Gagal memuat: " + e.getMessage() + "\nJalankan ulang schema.sql di Supabase bila belum."));
+                runOnUiThread(() -> info.setText("Gagal memuat: " + e.getMessage() + "
+Jalankan ulang schema.sql di Supabase bila belum."));
             }
         });
     }

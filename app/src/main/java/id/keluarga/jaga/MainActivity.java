@@ -3,10 +3,12 @@ package id.keluarga.jaga;
 import android.app.Activity;
 import android.app.NotificationManager;
 import android.content.Intent;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.InputType;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
@@ -22,12 +24,13 @@ public class MainActivity extends Activity {
     private void released() {
         getSystemService(NotificationManager.class).cancel(3);
         LinearLayout l = Ui.column(this);
-        Ui.text(l, "Pemantauan dihentikan", 24);
-        Ui.text(l, "Orang tua sudah melepas HP ini. Lokasi, kunci layar, dan izin admin sudah dimatikan. "
-                + "Hapus aplikasi ini: ketuk tombol di bawah, lalu pilih OK pada layar konfirmasi Android.", 16);
-        Ui.button(l, "🗑 Hapus aplikasi ini", () -> Uninstall.prompt(this));
-        Ui.button(l, "Pakai lagi (pasang ke orang tua)", () -> { Store.p(this).edit().remove("released").apply(); chooseRole(); });
-        Ui.page(this, l);
+        LinearLayout card = Ui.addCard(l);
+        Ui.text(card, "Pemantauan dihentikan", 20);
+        Ui.mutedText(card, "Orang tua sudah melepas HP ini. Lokasi, kunci layar, dan izin admin sudah dimatikan. "
+                + "Hapus aplikasi ini: ketuk tombol di bawah, lalu pilih OK pada layar konfirmasi Android.", 15);
+        Ui.dangerSolidButton(l, "🗑 Hapus aplikasi ini", () -> Uninstall.prompt(this));
+        Ui.secondaryButton(l, "Pakai lagi (pasang ke orang tua)", () -> { Store.p(this).edit().remove("released").apply(); chooseRole(); });
+        Ui.pageWithHeader(this, "Jaga Keluarga", "Status perangkat", false, l);
         Uninstall.prompt(this);
     }
 
@@ -35,27 +38,53 @@ public class MainActivity extends Activity {
 
     private void chooseRole() {
         LinearLayout l = Ui.column(this);
-        Ui.text(l, "Jaga Keluarga", 28);
         if (BuildConfig.SUPABASE_URL.isEmpty() || BuildConfig.SUPABASE_ANON_KEY.isEmpty()) {
-            Ui.text(l, "APK ini dibuat tanpa konfigurasi. Isi GitHub Secrets lalu build ulang (lihat README).", 16);
-            Ui.page(this, l);
+            LinearLayout warn = Ui.addCard(l);
+            warn.setBackground(Ui.roundBg(Ui.WARN_SOFT, Ui.WARN_BORDER, Ui.dp(this, 1), Ui.dp(this, 16)));
+            Ui.text(warn, "Konfigurasi belum diisi", 17);
+            Ui.mutedText(warn, "APK ini dibuat tanpa konfigurasi. Isi GitHub Secrets lalu build ulang (lihat README).", 14);
+            Ui.pageWithHeader(this, "Jaga Keluarga", "Kendali & keamanan keluarga", false, l);
             return;
         }
-        Ui.text(l, "HP ini dipakai oleh siapa?", 16);
-        Ui.button(l, "Saya Orang Tua", this::login);
-        Ui.button(l, "Ini HP Anak", () -> go(ChildActivity.class));
-        Ui.page(this, l);
+        Ui.mutedText(l, "Pilih peran perangkat ini untuk memulai:", 14);
+
+        // Kartu Orang Tua
+        LinearLayout parentCard = Ui.addCard(l);
+        parentCard.setBackground(Ui.roundBg(Ui.BG_CARD, Ui.PRIMARY, Ui.dp(this, 2), Ui.dp(this, 16)));
+        TextView pt = new TextView(this);
+        pt.setText("👨‍👩‍👧 Saya Orang Tua");
+        pt.setTextSize(18);
+        pt.setTextColor(Ui.PRIMARY);
+        pt.setTypeface(Typeface.DEFAULT_BOLD);
+        parentCard.addView(pt);
+        Ui.mutedText(parentCard, "Pantau lokasi anak, atur jam tidur, kunci perangkat, dan kelola keluarga.", 14);
+        parentCard.setOnClickListener(v -> login());
+
+        // Kartu HP Anak
+        LinearLayout childCard = Ui.addCard(l);
+        TextView ct = new TextView(this);
+        ct.setText("📱 Ini HP Anak");
+        ct.setTextSize(18);
+        ct.setTextColor(Ui.TEXT_MAIN);
+        ct.setTypeface(Typeface.DEFAULT_BOLD);
+        childCard.addView(ct);
+        Ui.mutedText(childCard, "Hubungkan perangkat ini ke akun orang tua menggunakan QR atau kode 8 digit.", 14);
+        childCard.setOnClickListener(v -> go(ChildActivity.class));
+
+        Ui.pageWithHeader(this, "Jaga Keluarga", "Kendali & keamanan keluarga", false, l);
     }
 
     private void login() {
         LinearLayout l = Ui.column(this);
-        Ui.text(l, "Akun Orang Tua", 24);
-        EditText email = Ui.input(l, "Email", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        EditText pass = Ui.input(l, "Kata sandi (min. 8 karakter)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        Ui.button(l, "Masuk", () -> auth(email, pass, false));
-        Ui.button(l, "Daftar akun baru", () -> auth(email, pass, true));
-        Ui.button(l, "Kembali", this::chooseRole);
-        Ui.page(this, l);
+        LinearLayout card = Ui.addCard(l);
+        Ui.sectionTitle(card, "MASUK ATAU DAFTAR");
+        Ui.mutedText(card, "Gunakan email aktif untuk mengelola perangkat anak dalam satu keluarga.", 14);
+        EditText email = Ui.input(card, "Email", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        EditText pass = Ui.input(card, "Kata sandi (min. 8 karakter)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        Ui.primaryButton(card, "Masuk", () -> auth(email, pass, false));
+        Ui.softButton(card, "Daftar akun baru", () -> auth(email, pass, true));
+        Ui.secondaryButton(l, "← Kembali ke pilihan peran", this::chooseRole);
+        Ui.pageWithHeader(this, "Akun Orang Tua", "Kelola perangkat keluarga", false, l);
     }
 
     private void auth(EditText email, EditText pass, boolean signUp) {
@@ -71,7 +100,6 @@ public class MainActivity extends Activity {
                 Store.put(this, "role", "parent");
                 runOnUiThread(() -> go(ParentActivity.class));
             } catch (Api.HttpError ex) {
-                // akun sudah dibuat tetapi belum diaktifkan: kirim kode baru lalu minta kodenya
                 if (!signUp && String.valueOf(ex.getMessage()).toLowerCase(java.util.Locale.ROOT).contains("not confirmed")) {
                     try { Api.resendSignup(e); } catch (Exception ignored) { }
                     runOnUiThread(() -> verify(e, true));
@@ -85,10 +113,11 @@ public class MainActivity extends Activity {
     /** Layar memasukkan kode aktivasi yang dikirim ke email. */
     private void verify(String email, boolean resent) {
         LinearLayout l = Ui.column(this);
-        Ui.text(l, "Aktivasi akun", 24);
-        Ui.text(l, "Kode aktivasi dikirim ke " + email + ". Cek juga folder spam. Kode berlaku 1 jam.", 16);
-        EditText code = Ui.input(l, "Kode dari email", InputType.TYPE_CLASS_NUMBER);
-        Ui.button(l, "Aktifkan", () -> {
+        LinearLayout card = Ui.addCard(l);
+        Ui.sectionTitle(card, "VERIFIKASI EMAIL");
+        Ui.mutedText(card, "Kode aktivasi dikirim ke " + email + ". Cek juga folder spam. Kode berlaku 1 jam.", 14);
+        EditText code = Ui.input(card, "Kode 6 digit dari email", InputType.TYPE_CLASS_NUMBER);
+        Ui.primaryButton(card, "Aktifkan Akun", () -> {
             String c = code.getText().toString().replaceAll("[^0-9]", "");
             if (c.length() < 6) { Ui.toast(this, "Masukkan kode angka dari email"); return; }
             Ui.run(this, () -> {
@@ -97,12 +126,12 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> go(ParentActivity.class));
             });
         });
-        Ui.button(l, "Kirim ulang kode", () -> Ui.run(this, () -> {
+        Ui.softButton(card, "Kirim ulang kode", () -> Ui.run(this, () -> {
             Api.resendSignup(email);
             Ui.toast(this, "Kode baru dikirim");
         }));
-        Ui.text(l, "Tidak ada email? Bila alamat ini sudah pernah terdaftar dan aktif, kembali lalu pilih Masuk.", 13);
-        Ui.button(l, "Kembali", this::login);
-        Ui.page(this, l);
+        Ui.mutedText(card, "Tidak ada email? Bila alamat ini sudah pernah terdaftar dan aktif, kembali lalu pilih Masuk.", 13);
+        Ui.secondaryButton(l, "← Kembali ke Masuk", this::login);
+        Ui.pageWithHeader(this, "Aktivasi Akun", "Konfirmasi pendaftaran", false, l);
     }
 }

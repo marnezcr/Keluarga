@@ -3,24 +3,28 @@ package id.keluarga.jaga;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.ImageView;
-import android.graphics.BitmapFactory;
-import android.media.MediaPlayer;
-import java.io.File;
-import java.io.FileOutputStream;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.text.SimpleDateFormat;
 import java.time.OffsetDateTime;
 import java.util.Date;
@@ -37,7 +41,7 @@ public class DeviceActivity extends Activity {
     private boolean mediaSeeded;
     private boolean mediaBusy;
     private WebView map;
-    private TextView status, usage;
+    private TextView headerTitle, statusBadge, status, usage;
     private boolean mapReady, visible;
     private double lat = Double.NaN, lon = Double.NaN;
     private long fixAt;
@@ -59,7 +63,35 @@ public class DeviceActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setFitsSystemWindows(true);
+        root.setBackgroundColor(Ui.BG_MAIN);
 
+        // Header Teal dengan tombol kembali dan badge status langsung
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(Ui.PRIMARY);
+        bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
+        TextView back = new TextView(this);
+        back.setText("←");
+        back.setTextSize(20);
+        back.setTextColor(Color.WHITE);
+        back.setTypeface(Typeface.DEFAULT_BOLD);
+        back.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4));
+        back.setOnClickListener(v -> finish());
+        bar.addView(back);
+
+        headerTitle = new TextView(this);
+        headerTitle.setText("Perangkat Anak");
+        headerTitle.setTextSize(19);
+        headerTitle.setTextColor(Color.WHITE);
+        headerTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        bar.addView(headerTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        statusBadge = Ui.badge(this, "Memuat…", Ui.PRIMARY_TINT, Ui.PRIMARY);
+        bar.addView(statusBadge);
+        root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Peta Leaflet
         map = new WebView(this);
         map.getSettings().setJavaScriptEnabled(true);
         map.getSettings().setUserAgentString(map.getSettings().getUserAgentString() + " JagaKeluarga/1.0");
@@ -67,35 +99,65 @@ public class DeviceActivity extends Activity {
             @Override public void onPageFinished(WebView v, String url) { mapReady = true; drawAll(); }
         });
         map.loadDataWithBaseURL("https://jagakeluarga.app/", MAP, "text/html", "utf-8", null);
-        int h = getResources().getDisplayMetrics().heightPixels * 2 / 5;
+        int h = getResources().getDisplayMetrics().heightPixels * 36 / 100;
         root.addView(map, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
 
         LinearLayout l = Ui.column(this);
-        status = Ui.text(l, "Memuat…", 15);
-        Ui.button(l, "🔒 Kunci HP", () -> lock(true));
-        Ui.button(l, "🔓 Buka kunci", () -> lock(false));
-        Ui.button(l, "🔔 Bunyikan alarm (cari HP)", () -> command("ring", ""));
-        Ui.button(l, "📷 Ambil foto (kamera belakang)", () -> command("photo", "back"));
-        Ui.button(l, "🤳 Ambil foto (kamera depan)", () -> command("photo", "front"));
-        Ui.button(l, "🎤 Rekam suara 15 detik", () -> command("audio", ""));
-        Ui.button(l, "✉️ Pesan / percakapan dengan anak", this::message);
-        permBtn = Ui.button(l, "🙈 Sembunyikan menu izin di HP anak", this::togglePerms);
-        Ui.button(l, "🕘 Jejak 24 jam", this::history);
-        Ui.button(l, "🗺️ Buka di Google Maps", () -> {
+
+        // Kartu 1: Status Perangkat
+        LinearLayout statusCard = Ui.addCard(l);
+        Ui.sectionTitle(statusCard, "STATUS PERANGKAT");
+        status = Ui.text(statusCard, "Memuat data perangkat…", 14);
+
+        // Kartu 2: Aksi Cepat (Grid 2x2)
+        LinearLayout quickCard = Ui.addCard(l);
+        Ui.sectionTitle(quickCard, "AKSI CEPAT");
+        LinearLayout row1 = Ui.gridRow(quickCard);
+        Ui.gridCell(row1, "🔒 Kunci HP", Ui.PRIMARY, 0, Color.WHITE, false, () -> lock(true));
+        Ui.gridCell(row1, "🔓 Buka Kunci", Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER, Ui.PRIMARY, true, () -> lock(false));
+        LinearLayout row2 = Ui.gridRow(quickCard);
+        Ui.gridCell(row2, "🔔 Bunyikan Alarm", Ui.BG_CARD, Ui.BORDER_INPUT, Ui.TEXT_MAIN, false, () -> command("ring", ""));
+        Ui.gridCell(row2, "✉️ Chat Anak", Ui.BG_CARD, Ui.BORDER_INPUT, Ui.TEXT_MAIN, true, this::message);
+
+        // Kartu 3: Cek Sekitar (Grid 3 kolom)
+        LinearLayout mediaCard = Ui.addCard(l);
+        Ui.sectionTitle(mediaCard, "CEK SEKITAR (CARI HP)");
+        LinearLayout mediaRow = Ui.gridRow(mediaCard);
+        Ui.gridCell(mediaRow, "📷 Belakang", Ui.BG_CARD, Ui.BORDER_INPUT, Ui.TEXT_MAIN, false, () -> command("photo", "back"));
+        Ui.gridCell(mediaRow, "🤳 Depan", Ui.BG_CARD, Ui.BORDER_INPUT, Ui.TEXT_MAIN, false, () -> command("photo", "front"));
+        Ui.gridCell(mediaRow, "🎤 Suara 15d", Ui.BG_CARD, Ui.BORDER_INPUT, Ui.TEXT_MAIN, true, () -> command("audio", ""));
+
+        // Kartu 4: Lokasi & Jadwal
+        LinearLayout rulesCard = Ui.addCard(l);
+        Ui.sectionTitle(rulesCard, "LOKASI & ATURAN");
+        LinearLayout mapRow = Ui.gridRow(rulesCard);
+        Ui.gridCell(mapRow, "🕘 Jejak 24 Jam", Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER, Ui.PRIMARY, false, this::history);
+        Ui.gridCell(mapRow, "🗺️ Google Maps", Ui.BG_CARD, Ui.BORDER_INPUT, Ui.TEXT_MAIN, true, () -> {
             if (Double.isNaN(lat)) return;
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW,
                         Uri.parse("https://www.google.com/maps/search/?api=1&query=" + lat + "," + lon)));
             } catch (Exception e) { Ui.toast(this, "Tidak ada aplikasi peta/browser"); }
         });
-        Ui.button(l, "📍 Zona (Rumah, Sekolah, dll.)", this::zonesDialog);
-        Ui.button(l, "📱 Aplikasi yang boleh dibuka saat terkunci", () -> startActivity(new Intent(this, AppsActivity.class).putExtra("id", id)));
-        Ui.button(l, "📴 Kunci otomatis bila HP anak offline", this::offlineLock);
-        Ui.button(l, "🔑 Kode buka kunci (saat HP anak offline)", this::offlineCode);
-        Ui.button(l, "⚙️ Jam tidur", this::rules);
-        Ui.button(l, "Hapus perangkat ini", this::remove);
-        usage = Ui.text(l, "", 14);
-        android.widget.ScrollView s = new android.widget.ScrollView(this);
+        Ui.secondaryButton(rulesCard, "📍 Zona (Rumah, Sekolah, dll.)", this::zonesDialog);
+        Ui.secondaryButton(rulesCard, "⚙️ Jam tidur otomatis", this::rules);
+        Ui.secondaryButton(rulesCard, "📱 Aplikasi yang boleh dibuka saat terkunci", () -> startActivity(new Intent(this, AppsActivity.class).putExtra("id", id)));
+
+        // Kartu 5: Pemakaian Aplikasi
+        LinearLayout usageCard = Ui.addCard(l);
+        Ui.sectionTitle(usageCard, "PEMAKAIAN APLIKASI HARI INI");
+        usage = Ui.mutedText(usageCard, "Memuat perkiraan pemakaian…", 14);
+
+        // Kartu 6: Keamanan & Sistem
+        LinearLayout sysCard = Ui.addCard(l);
+        Ui.sectionTitle(sysCard, "KEAMANAN & SISTEM");
+        Ui.secondaryButton(sysCard, "📴 Kunci otomatis bila HP anak offline", this::offlineLock);
+        Ui.secondaryButton(sysCard, "🔑 Kode buka kunci (saat HP anak offline)", this::offlineCode);
+        permBtn = Ui.secondaryButton(sysCard, "🙈 Sembunyikan menu izin di HP anak", this::togglePerms);
+
+        Ui.dangerButton(l, "🗑 Hapus perangkat ini", this::remove);
+
+        ScrollView s = new ScrollView(this);
         s.addView(l);
         root.addView(s, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
@@ -111,13 +173,13 @@ public class DeviceActivity extends Activity {
     }
 
     private void refresh() {
-        if (!busy.compareAndSet(false, true)) return; // permintaan sebelumnya belum selesai
+        if (!busy.compareAndSet(false, true)) return;
         Ui.IO.execute(() -> {
             try {
                 Object o = Api.rpc(this, "watch_device", Api.args("p_id", id));
                 fails = 0;
                 if (o instanceof JSONObject) { JSONObject d = (JSONObject) o; runOnUiThread(() -> show(d)); }
-                else if (o == JSONObject.NULL) runOnUiThread(this::finish); // perangkat sudah dihapus / bukan lagi keluarga Anda
+                else if (o == JSONObject.NULL) runOnUiThread(this::finish);
             } catch (Exception e) {
                 if (++fails == 3) Ui.toast(this, "Koneksi bermasalah, mencoba lagi…");
             } finally { busy.set(false); }
@@ -127,23 +189,27 @@ public class DeviceActivity extends Activity {
     private void show(JSONObject d) {
         if (isDestroyed()) return;
         dev = d;
-        if (!d.optString("unlock_secret").isEmpty()) Store.p(this).edit().putString("usec_" + id, d.optString("unlock_secret")).apply(); // agar kode bisa dibaca tanpa internet
+        if (!d.optString("unlock_secret").isEmpty()) Store.p(this).edit().putString("usec_" + id, d.optString("unlock_secret")).apply();
         if (permBtn != null) permBtn.setText(d.optBoolean("perms_hidden", false)
                 ? "👁️ Tampilkan menu izin di HP anak" : "🙈 Sembunyikan menu izin di HP anak");
         checkMedia(d);
-        setTitle(d.optString("name"));
+        String name = d.optString("name");
+        setTitle(name);
+        if (headerTitle != null) headerTitle.setText(name);
         if (!d.isNull("lat") && !d.isNull("loc_at")) {
             long t = parse(d.optString("loc_at"));
             if (t >= fixAt) { fixAt = t; lat = d.optDouble("lat"); lon = d.optDouble("lon"); drawPoint(d.optDouble("acc", 0)); }
         }
         drawZone();
         describe();
-        StringBuilder u = new StringBuilder("Pemakaian aplikasi hari ini (perkiraan):\n");
+        StringBuilder u = new StringBuilder();
         JSONArray a = d.optJSONArray("usage");
-        if (a == null || a.length() == 0) u.append("belum ada data / izin akses pemakaian belum diberikan");
+        if (a == null || a.length() == 0) u.append("Belum ada data / izin akses pemakaian belum diberikan.");
         else for (int i = 0; i < a.length(); i++) {
             JSONObject x = a.optJSONObject(i);
-            u.append("• ").append(x.optString("app")).append(": ").append(x.optInt("min")).append(" menit\n");
+            u.append("• ").append(x.optString("app")).append(": ").append(x.optInt("min")).append(" menit");
+            if (i < a.length() - 1) u.append("
+");
         }
         usage.setText(u.toString());
     }
@@ -153,13 +219,24 @@ public class DeviceActivity extends Activity {
         SimpleDateFormat f = new SimpleDateFormat("d MMM HH:mm:ss", new Locale("id", "ID"));
         long seen = dev.isNull("last_seen") ? 0 : parse(dev.optString("last_seen"));
         boolean online = System.currentTimeMillis() - seen < 90000;
-        String s = (online ? "🟢 Online" : "🔴 Offline" + (seen > 0 ? ", terakhir " + f.format(new Date(seen)) : ""))
-                + "\nLokasi: " + (fixAt > 0 ? f.format(new Date(fixAt)) : "belum ada")
-                + "\nBaterai: " + (dev.isNull("battery") ? "?" : dev.optInt("battery") + "%")
+        boolean locked = dev.optBoolean("locked");
+        if (statusBadge != null) {
+            statusBadge.setText(online ? "● Online" : "● Offline");
+            statusBadge.setBackground(Ui.roundBg(online ? Ui.SUCCESS_SOFT : Ui.DANGER_SOFT, 0, 0, Ui.dp(this, 99)));
+            statusBadge.setTextColor(online ? Ui.PRIMARY : Ui.DANGER);
+        }
+        String s = (online ? "🟢 Online" : "🔴 Offline" + (seen > 0 ? " (terakhir " + f.format(new Date(seen)) + ")" : ""))
+                + "
+📍 Lokasi: " + (fixAt > 0 ? f.format(new Date(fixAt)) : "belum ada")
+                + "
+🔋 Baterai: " + (dev.isNull("battery") ? "?" : dev.optInt("battery") + "%")
                 + (dev.optBoolean("charging") ? " (mengisi daya)" : "")
-                + "\nPerintah kunci: " + (dev.optBoolean("locked") ? "TERKUNCI" : "terbuka");
-        if (!dev.isNull("admin_ok") && !dev.optBoolean("admin_ok")) s += "\n⚠️ Admin perangkat belum aktif di HP anak";
-        if (!dev.isNull("overlay_ok") && !dev.optBoolean("overlay_ok")) s += "\n⚠️ Izin layar kunci belum aktif di HP anak";
+                + "
+🔒 Status kunci: " + (locked ? "TERKUNCI" : "Terbuka");
+        if (!dev.isNull("admin_ok") && !dev.optBoolean("admin_ok")) s += "
+⚠️ Admin perangkat belum aktif di HP anak";
+        if (!dev.isNull("overlay_ok") && !dev.optBoolean("overlay_ok")) s += "
+⚠️ Izin layar kunci belum aktif di HP anak";
         status.setText(s);
     }
 
@@ -195,8 +272,8 @@ public class DeviceActivity extends Activity {
     }
 
     private void command(String type, String body) {
-        String label = type.equals("photo") ? "📷 Mengambil foto\u2026 (ikon kamera akan tampil di HP anak)"
-                : type.equals("audio") ? "🎤 Merekam 15 detik\u2026 (ikon mikrofon akan tampil di HP anak)"
+        String label = type.equals("photo") ? "📷 Mengambil foto… (ikon kamera akan tampil di HP anak)"
+                : type.equals("audio") ? "🎤 Merekam 15 detik… (ikon mikrofon akan tampil di HP anak)"
                 : "Perintah dikirim";
         Ui.run(this, () -> {
             Api.rpc(this, "send_command", Api.args("p_id", id, "p_type", type, "p_body", body));
@@ -210,7 +287,7 @@ public class DeviceActivity extends Activity {
         long at = d.isNull("last_media_at") ? 0 : parse(d.optString("last_media_at"));
         String path = d.optString("last_media_path");
         String kind = d.optString("last_media_kind");
-        if (!mediaSeeded) { mediaSeeded = true; lastMediaAt = at; return; } // media lama tidak diputar ulang saat layar dibuka
+        if (!mediaSeeded) { mediaSeeded = true; lastMediaAt = at; return; }
         if (at == 0 || at <= lastMediaAt || path.isEmpty()) return;
         lastMediaAt = at;
         mediaBusy = false;
@@ -242,7 +319,7 @@ public class DeviceActivity extends Activity {
                 mp.setOnCompletionListener(MediaPlayer::release);
                 mp.prepare();
                 mp.start();
-                Ui.toast(this, "🔊 Memutar rekaman suara\u2026");
+                Ui.toast(this, "🔊 Memutar rekaman suara…");
             } catch (Exception e) { Ui.toast(this, "Gagal memutar: " + e.getMessage()); }
         }
     }
@@ -266,6 +343,8 @@ public class DeviceActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(shown);
         t.setTextSize(40);
+        t.setTextColor(Ui.PRIMARY);
+        t.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         t.setGravity(android.view.Gravity.CENTER);
         t.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 8));
         t.setTextIsSelectable(true);
@@ -319,15 +398,15 @@ public class DeviceActivity extends Activity {
     private void rules() {
         if (dev == null) return;
         LinearLayout l = Ui.column(this);
-        Ui.text(l, "Jam tidur (HP terkunci otomatis). Kosongkan untuk mematikan.", 14);
+        Ui.mutedText(l, "Jam tidur (HP terkunci otomatis). Kosongkan untuk mematikan.", 14);
         EditText from = Ui.input(l, "Mulai, contoh 21:00", InputType.TYPE_CLASS_DATETIME);
         EditText to = Ui.input(l, "Selesai, contoh 05:00", InputType.TYPE_CLASS_DATETIME);
         from.setText(dev.optString("sleep_start"));
         to.setText(dev.optString("sleep_end"));
-        new AlertDialog.Builder(this).setTitle("Aturan").setView(l).setNegativeButton("Batal", null)
+        new AlertDialog.Builder(this).setTitle("Aturan Jam Tidur").setView(l).setNegativeButton("Batal", null)
                 .setPositiveButton("Simpan", (d, w) -> {
                     String a = from.getText().toString().trim(), b = to.getText().toString().trim();
-                    String re = "([01]\\d|2[0-3]):[0-5]\\d";
+                    String re = "([01]\d|2[0-3]):[0-5]\d";
                     if (!(a.isEmpty() && b.isEmpty()) && !(a.matches(re) && b.matches(re))) {
                         Ui.toast(this, "Format jam harus JJ:MM, contoh 05:00. Aturan tidak disimpan.");
                         return;
@@ -349,18 +428,18 @@ public class DeviceActivity extends Activity {
         Runnable[] redraw = new Runnable[1];
         redraw[0] = () -> {
             items.removeAllViews();
-            if (z.length() == 0) Ui.text(items, "Belum ada zona.", 14);
+            if (z.length() == 0) Ui.mutedText(items, "Belum ada zona.", 14);
             for (int i = 0; i < z.length(); i++) {
                 JSONObject o = z.optJSONObject(i);
                 int idx = i;
-                Ui.button(items, "🗑 " + o.optString("n") + " (" + o.optInt("r") + " m)", () -> { z.remove(idx); redraw[0].run(); });
+                Ui.dangerButton(items, "🗑 " + o.optString("n") + " (" + o.optInt("r") + " m)", () -> { z.remove(idx); redraw[0].run(); });
             }
         };
         redraw[0].run();
-        Ui.text(box, "Tambah zona di posisi anak sekarang:", 14);
+        Ui.mutedText(box, "Tambah zona di posisi anak sekarang:", 14);
         EditText name = Ui.input(box, "Nama, contoh Rumah / Sekolah", InputType.TYPE_CLASS_TEXT);
         EditText radius = Ui.input(box, "Radius meter, contoh 150", InputType.TYPE_CLASS_NUMBER);
-        Ui.button(box, "+ Tambah", () -> {
+        Ui.softButton(box, "+ Tambah zona", () -> {
             int r;
             try { r = Integer.parseInt(radius.getText().toString().trim()); } catch (Exception e) { r = 0; }
             String n = name.getText().toString().trim();

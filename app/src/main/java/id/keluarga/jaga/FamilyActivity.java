@@ -25,15 +25,21 @@ public class FamilyActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         LinearLayout l = Ui.column(this);
-        Ui.text(l, "Keluarga", 24);
-        Ui.text(l, "Semua orang tua di satu keluarga melihat dan mengelola anak yang sama.", 14);
+
+        LinearLayout memberCard = Ui.addCard(l);
+        Ui.sectionTitle(memberCard, "ANGGOTA KELUARGA");
+        Ui.mutedText(memberCard, "Semua orang tua di satu keluarga melihat dan mengelola anak yang sama.", 13);
         members = new LinearLayout(this);
         members.setOrientation(LinearLayout.VERTICAL);
-        Ui.add(l, members);
-        Ui.button(l, "Undang orang tua lain", this::invite);
-        Ui.button(l, "Gabung ke keluarga lain", this::joinMenu);
-        Ui.button(l, "Keluar dari keluarga", this::leave);
-        Ui.page(this, l);
+        Ui.add(memberCard, members);
+
+        LinearLayout actionCard = Ui.addCard(l);
+        Ui.sectionTitle(actionCard, "KELOLA KELUARGA");
+        Ui.primaryButton(actionCard, "📲 Undang orang tua lain", this::invite);
+        Ui.secondaryButton(actionCard, "🔗 Gabung ke keluarga lain", this::joinMenu);
+        Ui.dangerButton(l, "Keluar dari keluarga", this::leave);
+
+        Ui.pageWithHeader(this, "Keluarga", "Berbagi akses orang tua", true, l);
     }
 
     @Override protected void onResume() { super.onResume(); load(); }
@@ -44,10 +50,14 @@ public class FamilyActivity extends Activity {
             JSONArray m = f.getJSONArray("members");
             runOnUiThread(() -> {
                 members.removeAllViews();
-                Ui.text(members, "Anggota keluarga:", 16);
                 for (int i = 0; i < m.length(); i++) {
                     JSONObject x = m.optJSONObject(i);
-                    Ui.text(members, "• " + x.optString("email", "(tanpa email)") + (x.optBoolean("me") ? " (Anda)" : ""), 15);
+                    boolean me = x.optBoolean("me");
+                    TextView row = Ui.text(members, "• " + x.optString("email", "(tanpa email)") + (me ? "  (Anda)" : ""), 15);
+                    if (me) {
+                        row.setTextColor(Ui.PRIMARY);
+                        row.setTypeface(Typeface.DEFAULT_BOLD);
+                    }
                 }
             });
         });
@@ -59,7 +69,7 @@ public class FamilyActivity extends Activity {
             Bitmap bmp = Qr.make("JAGAF:" + code, 640);
             runOnUiThread(() -> {
                 LinearLayout box = Ui.column(this);
-                Ui.text(box, "Di HP orang tua lain: menu Keluarga > Gabung ke keluarga lain > scan QR ini atau ketik kodenya. Berlaku 10 menit, sekali pakai.", 14);
+                Ui.mutedText(box, "Di HP orang tua lain: menu Keluarga > Gabung ke keluarga lain > scan QR ini atau ketik kodenya. Berlaku 10 menit, sekali pakai.", 14);
                 ImageView iv = new ImageView(this);
                 iv.setImageBitmap(bmp);
                 iv.setAdjustViewBounds(true);
@@ -68,6 +78,7 @@ public class FamilyActivity extends Activity {
                 box.addView(iv, lp);
                 TextView t = Ui.text(box, code.substring(0, 4) + " " + code.substring(4), 30);
                 t.setGravity(Gravity.CENTER);
+                t.setTextColor(Ui.PRIMARY);
                 t.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
                 new AlertDialog.Builder(this).setTitle("Undang orang tua lain").setView(box)
                         .setPositiveButton("Selesai", null).show();
@@ -77,7 +88,7 @@ public class FamilyActivity extends Activity {
 
     private void joinMenu() {
         Ui.choose(this, "Gabung ke keluarga lain", "Anak yang sudah Anda tambahkan akan ikut pindah ke keluarga tersebut.",
-                new String[]{"Scan QR undangan", "Masukkan kode"}, w -> { if (w == 0) scan(); else type(); });
+                new String[]{"📷 Scan QR undangan", "⌨️ Masukkan kode"}, w -> { if (w == 0) scan(); else type(); });
     }
 
     private void scan() {
@@ -90,7 +101,7 @@ public class FamilyActivity extends Activity {
                     join(clean(raw));
                 })
                 .addOnFailureListener(e -> Ui.toast(this,
-                        "Scanner tidak bisa dibuka. Pakai \"Masukkan kode\". (" + e.getMessage() + ")"));
+                        "Scanner tidak bisa dibuka. Pakai "Masukkan kode". (" + e.getMessage() + ")"));
     }
 
     private void type() {
