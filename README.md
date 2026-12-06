@@ -114,6 +114,11 @@ Ini sengaja **tidak dibuat diam-diam**:
 
 Cocok untuk menemukan HP yang tertinggal (lihat sekeliling lewat kamera, atau dengar suara sekitar), bukan untuk memantau diam-diam.
 
+### Kode buka kunci offline (v1.25)
+Orang tua: layar anak > **🔑 Kode buka kunci (saat HP anak offline)** menampilkan kode 6 angka, berganti tiap 30 menit, dapat dibaca tanpa internet (rahasia disimpan di HP orang tua setelah pernah memuat layar anak). Anak: di layar kunci saat HP offline (tidak tersambung >1 menit) muncul **🔑 Punya kode dari orang tua?**; kode yang benar membuka HP selama 30 menit (mengalahkan kunci orang tua, jam tidur, maupun kunci otomatis offline); begitu tersambung lagi, pengaturan dari orang tua berlaku kembali.
+- Keamanan: kode HOTP (HMAC-SHA1) dari rahasia 128-bit per HP anak (`devices.unlock_secret`); satu kode hanya sekali pakai (penghitung harus naik, jadi mengubah jam HP tidak membantu); 5 kali salah dijeda 5, 10, 20, 40, lalu 60 menit. HP anak yang di-root dapat membaca rahasianya; untuk perlindungan penuh pakai Device Owner.
+- Jalankan ulang `supabase/schema.sql` (kolom `unlock_secret`); HP anak perlu tersambung sekali setelah pembaruan agar menerima rahasianya.
+
 ### Kunci otomatis bila HP anak offline (v1.24)
 Celah: saat HP tidak terkunci, anak mematikan data seluler/Wi-Fi/mode pesawat sehingga perintah kunci dari orang tua tidak sampai. Kini orang tua dapat memilih di layar anak: **📴 Kunci otomatis bila HP anak offline** (Mati / 10 menit / 30 menit / 1 jam / 2 jam). Bila HP anak tidak berhasil terhubung ke server selama itu, HP **terkunci sendiri** (jam tidur juga sudah berjalan offline) dan terbuka otomatis begitu tersambung lagi, kecuali sedang dikunci orang tua.
 - Layar kunci offline punya tombol **📶 Nyalakan internet** yang membuka panel Wi-Fi/data kecil selama 25 detik (tanpa membuka Pengaturan penuh), agar anak tidak terkunci selamanya. Bila anak berpindah ke layar lain dari panel, kunci langsung kembali. Perlu Aksesibilitas (langkah 8).

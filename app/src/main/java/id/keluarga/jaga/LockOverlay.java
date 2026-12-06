@@ -16,6 +16,8 @@ final class LockOverlay {
     private final Context c;
     static volatile boolean offline;      // terkunci otomatis karena offline
     static volatile long panelStart, panelUntil;
+    static volatile boolean canEnterCode;            // HP sedang offline: kolom kode orang tua ditampilkan
+    static volatile long offlineUnlockUntil, codeBlockUntil; // elapsedRealtime
     private android.view.View view;
     private String builtSig = "";
     private long graceUntil;
@@ -36,7 +38,7 @@ final class LockOverlay {
             if (view != null) { chatStop(); try { wm.removeView(view); } catch (Exception ignored) { } view = null; }
             return;
         }
-        String sig = Store.get(c, "allowed_apps") + "|" + (offline ? "1" : "0");
+        String sig = Store.get(c, "allowed_apps") + "|" + (offline ? "1" : "0") + (canEnterCode ? "c" : "");
         if (view != null) {
             if (sig.equals(builtSig)) return;
             chatStop(); // pilihan aplikasi berubah: bangun ulang layar kunci
@@ -51,6 +53,34 @@ final class LockOverlay {
         t.setTextColor(Color.WHITE);
         t.setGravity(Gravity.CENTER);
         if (offline) Ui.button(l, "📶 Nyalakan internet", this::openNet);
+        if (canEnterCode) {
+            android.widget.LinearLayout box = new android.widget.LinearLayout(c);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setVisibility(android.view.View.GONE);
+            android.widget.EditText ce = new android.widget.EditText(c);
+            ce.setHint("Kode dari orang tua (6 angka)");
+            ce.setHintTextColor(Color.rgb(200, 230, 225));
+            ce.setTextColor(Color.WHITE);
+            ce.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            ce.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(7)});
+            box.addView(ce);
+            android.widget.Button ok = new android.widget.Button(c);
+            ok.setText("Buka");
+            ok.setAllCaps(false);
+            ok.setOnClickListener(v -> {
+                String err = OfflineCode.tryUnlock(c, ce.getText().toString());
+                android.widget.Toast.makeText(c, err == null ? "Terbuka selama 30 menit" : err, android.widget.Toast.LENGTH_LONG).show();
+                if (err == null) {
+                    ce.setText("");
+                    ChildService svc = ChildService.inst;
+                    if (svc != null) svc.kickGuard();
+                }
+            });
+            box.addView(ok);
+            Ui.button(l, "🔑 Punya kode dari orang tua?", () ->
+                    box.setVisibility(box.getVisibility() == android.view.View.VISIBLE ? android.view.View.GONE : android.view.View.VISIBLE));
+            Ui.add(l, box);
+        }
         addAllowedApps(l);
         Ui.button(l, "⏰ Minta tambahan waktu", () -> ChildActions.requestTime(c));
         android.widget.EditText et = new android.widget.EditText(c);

@@ -131,7 +131,9 @@ public class ChildService extends Service implements LocationListener {
             int offMin = Store.p(ChildService.this).getInt("offline_min", 0);
             boolean offlineLock = offMin > 0 && SystemClock.elapsedRealtime() - lastOk > offMin * 60000L;
             LockOverlay.offline = offlineLock;
-            boolean lock = (Store.p(ChildService.this).getBoolean("locked", false) || isSleepTime() || offlineLock) && !bonus;
+            boolean codeOpen = SystemClock.elapsedRealtime() < LockOverlay.offlineUnlockUntil; // dibuka dengan kode orang tua (offline)
+            LockOverlay.canEnterCode = SystemClock.elapsedRealtime() - lastOk > 60000; // kolom kode hanya tampil saat offline
+            boolean lock = (Store.p(ChildService.this).getBoolean("locked", false) || isSleepTime() || offlineLock) && !bonus && !codeOpen;
             boolean was = Store.p(ChildService.this).getBoolean("was_locked", false);
             if (lock != was) {
                 Store.p(ChildService.this).edit().putBoolean("was_locked", lock).apply();
@@ -230,6 +232,9 @@ public class ChildService extends Service implements LocationListener {
     static volatile ChildService inst;
     private volatile long forceLockUntil;
 
+    /** Terapkan status kunci sekarang juga (mis. setelah kode orang tua benar). */
+    void kickGuard() { h.removeCallbacks(guard); h.post(guard); }
+
     /** Dipanggil GuardService saat anak berpindah ke aplikasi yang tidak diizinkan: pasang kunci sekarang juga. */
     void relock() {
         forceLockUntil = SystemClock.elapsedRealtime() + 1500;
@@ -306,11 +311,13 @@ public class ChildService extends Service implements LocationListener {
                 if (o == JSONObject.NULL) { h.post(this::unpair); return; }
                 JSONObject d = (JSONObject) o;
                 lastOk = SystemClock.elapsedRealtime();
+                LockOverlay.offlineUnlockUntil = 0; // sudah online: status dari orang tua yang berlaku lagi
                 boolean netOn = d.optInt("offline_lock_min", 0) > 0;
                 if (netRestricted == null || netRestricted != netOn) { netRestricted = netOn; Owner.netRestrict(this, netOn); }
                 if (d.optBoolean("watching")) h.post(this::watch);
                 Store.p(this).edit()
                         .putInt("offline_min", d.optInt("offline_lock_min", 0))
+                        .putString("usecret", d.optString("unlock_secret"))
                         .putBoolean("locked", d.optBoolean("locked"))
                         .putString("sleep_start", d.optString("sleep_start"))
                         .putString("sleep_end", d.optString("sleep_end"))

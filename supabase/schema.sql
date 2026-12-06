@@ -766,6 +766,9 @@ begin
   update devices set offline_lock_min = p_min where id = p_id;
 end $$;
 
+-- ===== v1.25: kode buka kunci offline (rahasia per HP anak; kode 6 angka dihitung di aplikasi, tanpa internet) =====
+alter table public.devices add column if not exists unlock_secret text not null default replace(gen_random_uuid()::text, '-', '');
+
 -- hanya pengguna yang sudah masuk yang boleh memanggil
 do $$
 declare f record;

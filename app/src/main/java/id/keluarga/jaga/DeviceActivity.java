@@ -91,6 +91,7 @@ public class DeviceActivity extends Activity {
         Ui.button(l, "📍 Zona (Rumah, Sekolah, dll.)", this::zonesDialog);
         Ui.button(l, "📱 Aplikasi yang boleh dibuka saat terkunci", () -> startActivity(new Intent(this, AppsActivity.class).putExtra("id", id)));
         Ui.button(l, "📴 Kunci otomatis bila HP anak offline", this::offlineLock);
+        Ui.button(l, "🔑 Kode buka kunci (saat HP anak offline)", this::offlineCode);
         Ui.button(l, "⚙️ Jam tidur", this::rules);
         Ui.button(l, "Hapus perangkat ini", this::remove);
         usage = Ui.text(l, "", 14);
@@ -126,6 +127,7 @@ public class DeviceActivity extends Activity {
     private void show(JSONObject d) {
         if (isDestroyed()) return;
         dev = d;
+        if (!d.optString("unlock_secret").isEmpty()) Store.p(this).edit().putString("usec_" + id, d.optString("unlock_secret")).apply(); // agar kode bisa dibaca tanpa internet
         if (permBtn != null) permBtn.setText(d.optBoolean("perms_hidden", false)
                 ? "👁️ Tampilkan menu izin di HP anak" : "🙈 Sembunyikan menu izin di HP anak");
         checkMedia(d);
@@ -251,6 +253,26 @@ public class DeviceActivity extends Activity {
             Chat.add(this, id, true, text);
             ok.run();
         }));
+    }
+
+    private void offlineCode() {
+        String sec = dev == null ? "" : dev.optString("unlock_secret");
+        if (sec.isEmpty()) sec = Store.get(this, "usec_" + id);
+        if (sec.isEmpty()) { Ui.toast(this, "Kode belum tersedia. Jalankan ulang schema.sql di Supabase lalu muat ulang."); return; }
+        long ctr = System.currentTimeMillis() / OfflineCode.STEP;
+        String c = OfflineCode.code(sec, ctr);
+        String shown = c.length() == 6 ? c.substring(0, 3) + " " + c.substring(3) : c;
+        String until = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(new java.util.Date((ctr + 1) * OfflineCode.STEP));
+        TextView t = new TextView(this);
+        t.setText(shown);
+        t.setTextSize(40);
+        t.setGravity(android.view.Gravity.CENTER);
+        t.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 8));
+        t.setTextIsSelectable(true);
+        new android.app.AlertDialog.Builder(this).setTitle("🔑 Kode buka kunci offline").setView(t)
+                .setMessage("Berikan kode ini ke anak (lewat telepon/WA ke orang lain). Berganti pukul " + until
+                        + ", sekali pakai, hanya bisa dimasukkan saat HP anak offline, lalu HP terbuka 30 menit.")
+                .setPositiveButton("Tutup", null).show();
     }
 
     private void offlineLock() {
