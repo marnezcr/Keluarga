@@ -5,59 +5,56 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
-import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
-import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import org.json.JSONArray;
 import com.google.mlkit.vision.barcode.common.Barcode;
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanner;
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions;
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning;
-import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.Locale;
 
 /** Daftar perangkat anak. */
 public class ParentActivity extends Activity {
     private LinearLayout list, reqs;
+    private Ui.Header header;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         LinearLayout l = Ui.column(this);
-
+        // permintaan waktu dari anak (di atas)
         reqs = new LinearLayout(this);
         reqs.setOrientation(LinearLayout.VERTICAL);
         Ui.add(l, reqs);
-
-        Ui.sectionTitle(l, "PERANGKAT ANAK");
+        // kartu perangkat anak
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         Ui.add(l, list);
-
         Ui.primaryButton(l, "+ Tambah anak", this::addChild);
 
-        LinearLayout menuCard = Ui.addCard(l);
-        Ui.sectionTitle(menuCard, "KELUARGA & PENGATURAN");
-        Ui.softButton(menuCard, "💬 Ruang keluarga (chat bersama)", () -> startActivity(new Intent(this, FamilyChatActivity.class)));
-        Ui.secondaryButton(menuCard, "👨‍👩‍👧 Keluarga (undang orang tua lain)", () -> startActivity(new Intent(this, FamilyActivity.class)));
-        Ui.secondaryButton(menuCard, "🔒 Kunci permanen HP anak (QR setup)", () -> startActivity(new Intent(this, ProvisionActivity.class)));
-        Ui.secondaryButton(menuCard, "🔄 Muat ulang daftar", this::load);
-
-        Ui.dangerButton(l, "Keluar akun", () -> {
-            stopService(new Intent(this, ParentService.class));
-            Store.clear(this);
-            startActivity(new Intent(this, MainActivity.class));
-            finish();
-        });
-
-        Ui.pageWithHeader(this, "Jaga Keluarga", "Dasbor Orang Tua", false, l);
+        // menu di bawah daftar
+        Ui.section(l, "MENU");
+        LinearLayout menu = Ui.card(l);
+        Ui.gridRow(menu,
+                Ui.secondary(this, "💬 Ruang keluarga", () -> startActivity(new Intent(this, FamilyChatActivity.class))),
+                Ui.secondary(this, "👨‍👩‍👧 Keluarga", () -> startActivity(new Intent(this, FamilyActivity.class))));
+        Ui.secondaryButton(menu, "🔒 Kunci permanen HP anak (QR setup)", () -> startActivity(new Intent(this, ProvisionActivity.class)));
+        Ui.gridRow(menu,
+                Ui.secondary(this, "↻ Muat ulang", this::load),
+                Ui.danger(this, "Keluar akun", () -> {
+                    stopService(new Intent(this, ParentService.class));
+                    Store.clear(this);
+                    startActivity(new Intent(this, MainActivity.class));
+                    finish();
+                }));
+        header = Ui.screen(this, "Perangkat Anak", "Jaga Keluarga", null, l);
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -75,90 +72,94 @@ public class ParentActivity extends Activity {
                 for (int i = 0; i < r.length(); i++) {
                     JSONObject q = r.optJSONObject(i);
                     long rid = q.optLong("id");
-                    LinearLayout reqCard = Ui.addCard(reqs);
-                    reqCard.setBackground(Ui.roundBg(Ui.WARN_SOFT, Ui.WARN_BORDER, Ui.dp(this, 1), Ui.dp(this, 16)));
-                    TextView qt = new TextView(this);
-                    qt.setText("⏰ " + q.optString("name") + " meminta tambahan waktu");
-                    qt.setTextSize(15);
-                    qt.setTextColor(Ui.TEXT_MAIN);
-                    qt.setTypeface(Typeface.DEFAULT_BOLD);
-                    qt.setPadding(0, 0, 0, Ui.dp(this, 10));
-                    reqCard.addView(qt);
-
-                    LinearLayout row = Ui.gridRow(reqCard);
-                    int[] mins = {15, 30, 0};
-                    for (int idx = 0; idx < mins.length; idx++) {
-                        final int m = mins[idx];
-                        boolean isReject = m == 0;
-                        Ui.gridCell(row, isReject ? "Tolak" : "+" + m + " mnt",
-                                isReject ? Ui.DANGER_SOFT : Ui.PRIMARY,
-                                isReject ? Ui.DANGER_BORDER : 0,
-                                isReject ? Ui.DANGER : Color.WHITE,
-                                idx == mins.length - 1,
-                                () -> Ui.run(this, () -> {
-                                    Api.rpc(this, "answer_time", Api.args("p_req", rid, "p_minutes", m));
-                                    load();
-                                }));
+                    LinearLayout card = Ui.tintCard(reqs, Ui.WARN_BG, Ui.WARN_BORDER);
+                    LinearLayout head = Ui.row(this);
+                    head.addView(Ui.iconCircle(this, "⏰", 40, Ui.WARN_BORDER), new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+                    TextView msg = Ui.tv(this, q.optString("name") + " meminta tambahan waktu", 15, Ui.TEXT, true);
+                    head.addView(msg, Ui.margins(this, 0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 12, 0, 0, 0));
+                    ((LinearLayout.LayoutParams) msg.getLayoutParams()).weight = 1f;
+                    Ui.add(card, head);
+                    Button[] bs = new Button[3];
+                    int k = 0;
+                    for (int m : new int[]{15, 30, 0}) {
+                        Runnable go = () -> Ui.run(this, () -> {
+                            Api.rpc(this, "answer_time", Api.args("p_req", rid, "p_minutes", m));
+                            load();
+                        });
+                        String label = m == 0 ? "Tolak" : "+" + m + " mnt";
+                        bs[k++] = m == 0 ? Ui.danger(this, label, go) : m == 15 ? Ui.primary(this, label, go) : Ui.secondary(this, label, go);
                     }
+                    Ui.gridRow(card, bs);
+                    ((LinearLayout.LayoutParams) card.getChildAt(card.getChildCount() - 1).getLayoutParams()).topMargin = Ui.dp(this, 12);
                 }
-
                 list.removeAllViews();
+                int online = 0;
                 if (a.length() == 0) {
-                    LinearLayout emptyCard = Ui.addCard(list);
-                    Ui.text(emptyCard, "Belum ada perangkat anak", 16);
-                    Ui.mutedText(emptyCard, "Tekan tombol "+ Tambah anak" di bawah untuk menghubungkan HP anak via QR atau kode.", 14);
+                    LinearLayout empty = Ui.card(list);
+                    TextView ic = Ui.iconCircle(this, "👶", 56, Ui.TEAL_SOFT);
+                    empty.addView(ic, Ui.margins(this, Ui.dp(this, 56), Ui.dp(this, 56), 0, 4, 0, 10));
+                    ((LinearLayout.LayoutParams) ic.getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
+                    TextView t1 = Ui.tv(this, "Belum ada perangkat", 16, Ui.TEXT, true);
+                    t1.setGravity(Gravity.CENTER);
+                    Ui.add(empty, t1);
+                    TextView t2 = Ui.tv(this, "Tekan \"+ Tambah anak\" di bawah.", 13, Ui.TEXT2, false);
+                    t2.setGravity(Gravity.CENTER);
+                    Ui.add(empty, t2);
                 }
                 for (int i = 0; i < a.length(); i++) {
                     JSONObject d = a.optJSONObject(i);
-                    String id = d.optString("id");
-                    int bat = d.optInt("battery", -1);
-                    boolean locked = d.optBoolean("locked");
-
-                    LinearLayout devCard = Ui.addCard(list);
-                    LinearLayout topRow = new LinearLayout(this);
-                    topRow.setOrientation(LinearLayout.HORIZONTAL);
-                    topRow.setGravity(Gravity.CENTER_VERTICAL);
-
-                    TextView nameTv = new TextView(this);
-                    nameTv.setText(d.optString("name"));
-                    nameTv.setTextSize(17);
-                    nameTv.setTextColor(Ui.TEXT_MAIN);
-                    nameTv.setTypeface(Typeface.DEFAULT_BOLD);
-                    topRow.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-                    topRow.addView(Ui.badge(this,
-                            locked ? "TERKUNCI" : "AKTIF",
-                            locked ? Ui.DANGER_SOFT : Ui.SUCCESS_SOFT,
-                            locked ? Ui.DANGER : Ui.PRIMARY));
-                    devCard.addView(topRow);
-
-                    LinearLayout subRow = new LinearLayout(this);
-                    subRow.setOrientation(LinearLayout.HORIZONTAL);
-                    subRow.setPadding(0, Ui.dp(this, 8), 0, 0);
-                    TextView batTv = new TextView(this);
-                    batTv.setText(bat >= 0 ? "🔋 Baterai " + bat + "%" : "🔋 Baterai -");
-                    batTv.setTextSize(13);
-                    batTv.setTextColor(Ui.TEXT_MUTED);
-                    subRow.addView(batTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-                    TextView openTv = new TextView(this);
-                    openTv.setText("Buka kontrol →");
-                    openTv.setTextSize(13);
-                    openTv.setTextColor(Ui.PRIMARY);
-                    openTv.setTypeface(Typeface.DEFAULT_BOLD);
-                    subRow.addView(openTv);
-                    devCard.addView(subRow);
-
-                    devCard.setOnClickListener(v -> startActivity(new Intent(this, DeviceActivity.class).putExtra("id", id)));
+                    if (deviceCard(d)) online++;
                 }
+                header.setSubtitle(a.length() == 0 ? "Jaga Keluarga" : a.length() + " perangkat • " + online + " online");
             });
         });
     }
 
+    /** Kartu satu anak: inisial, nama, badge Online/Offline, baterai, TERKUNCI. @return true bila online */
+    private boolean deviceCard(JSONObject d) {
+        String id = d.optString("id");
+        String name = d.optString("name");
+        int bat = d.isNull("battery") ? -1 : d.optInt("battery", -1);
+        long seen = d.isNull("last_seen") ? 0 : Ui.parseIso(d.optString("last_seen"));
+        boolean online = seen > 0 && System.currentTimeMillis() - seen < 90000;
+
+        LinearLayout card = Ui.card(list);
+        Ui.pressable(card, Ui.SURFACE, Ui.BORDER, 16, () -> startActivity(new Intent(this, DeviceActivity.class).putExtra("id", id)));
+        LinearLayout row = Ui.row(this);
+        String initial = name.trim().isEmpty() ? "?" : name.trim().substring(0, 1).toUpperCase(Locale.getDefault());
+        TextView av = Ui.iconCircle(this, initial, 48, Ui.TEAL_SOFT);
+        av.setTextColor(Ui.TEAL);
+        av.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        row.addView(av, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView n = Ui.tv(this, name.isEmpty() ? "(tanpa nama)" : name, 17, Ui.TEXT, true);
+        n.setSingleLine(true);
+        n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        col.addView(n);
+        LinearLayout badges = Ui.row(this);
+        badges.setPadding(0, Ui.dp(this, 6), 0, 0);
+        Ui.addBadge(badges, online ? Ui.badge(this, "● Online", Ui.OK_TEXT, Ui.OK_BG)
+                                   : Ui.badge(this, "● Offline", Ui.TEXT2, Ui.MUTED_BG));
+        if (bat >= 0) {
+            int fg = bat <= 20 ? Ui.DANGER : bat <= 40 ? Ui.WARN_TEXT : Ui.TEXT2;
+            int bg = bat <= 20 ? Ui.DANGER_BG : bat <= 40 ? Ui.WARN_BG : Ui.MUTED_BG;
+            Ui.addBadge(badges, Ui.badge(this, "🔋 " + bat + "%", fg, bg));
+        }
+        if (d.optBoolean("locked")) Ui.addBadge(badges, Ui.badge(this, "🔒 TERKUNCI", Ui.DANGER, Ui.DANGER_BG));
+        col.addView(badges);
+        row.addView(col, Ui.margins(this, 0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 14, 0, 8, 0));
+        ((LinearLayout.LayoutParams) col.getLayoutParams()).weight = 1f;
+        row.addView(Ui.tv(this, "›", 26, Ui.HINT, false));
+        Ui.add(card, row);
+        return online;
+    }
+
     /** Pilih cara menambah anak: scan QR atau ketik kode yang tampil di HP anak. */
     private void addChild() {
-        Ui.choose(this, "Tambah anak", "Di HP anak pilih "Ini HP Anak"; QR dan kode akan muncul di sana.",
-                new String[]{"📷 Scan QR dari HP anak", "⌨️ Masukkan kode 8 digit"}, w -> { if (w == 0) scan(); else typeCode(); });
+        Ui.choose(this, "Tambah anak", "Di HP anak pilih \"Ini HP Anak\"; QR dan kode akan muncul di sana.",
+                new String[]{"Scan QR dari HP anak", "Masukkan kode"}, w -> { if (w == 0) scan(); else typeCode(); });
     }
 
     private void scan() {
@@ -174,7 +175,7 @@ public class ParentActivity extends Activity {
                     else askName(c);
                 })
                 .addOnFailureListener(e -> Ui.toast(this,
-                        "Scanner tidak bisa dibuka. Pakai "Masukkan kode". (" + e.getMessage() + ")"));
+                        "Scanner tidak bisa dibuka. Pakai \"Masukkan kode\". (" + e.getMessage() + ")"));
     }
 
     private void askName(String code) {

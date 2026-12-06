@@ -28,7 +28,7 @@
     </queries>
 
     <application android:label="Jaga Keluarga" android:icon="@drawable/ic_app" android:allowBackup="false"
-        android:theme="@style/AppTheme">
+        android:theme="@style/JagaTheme">
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>

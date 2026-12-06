@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class FamilyChatActivity extends Activity {
     static volatile boolean visible;
 
-    private static final int TEAL = Color.rgb(15, 118, 110);
+    private static final int TEAL = Ui.TEAL;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final AtomicBoolean busy = new AtomicBoolean();
     private long lastId;
@@ -35,15 +35,19 @@ public class FamilyChatActivity extends Activity {
         super.onCreate(b);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(247, 249, 249));
+        root.setBackgroundColor(Ui.BG);
         root.setFitsSystemWindows(true);
 
         // Kepala
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.VERTICAL);
-        head.setBackgroundColor(TEAL);
-        int p = Ui.dp(this, 14);
-        head.setPadding(p, p, p, p);
+        GradientDrawable hbg = new GradientDrawable();
+        hbg.setColor(TEAL);
+        float hr = Ui.dp(this, 20);
+        hbg.setCornerRadii(new float[]{0, 0, 0, 0, hr, hr, hr, hr});
+        head.setBackground(hbg);
+        int p = Ui.dp(this, 16);
+        head.setPadding(p, Ui.dp(this, 14), p, Ui.dp(this, 18));
         TextView t = new TextView(this);
         t.setText("👨‍👩‍👧 Ruang keluarga");
         t.setTextSize(20);
@@ -82,13 +86,14 @@ public class FamilyChatActivity extends Activity {
         input.setMaxLines(4);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(300)});
         GradientDrawable box = new GradientDrawable();
-        box.setColor(Color.rgb(240, 243, 243));
+        box.setColor(Ui.BG);
+        box.setStroke(Ui.dp(this, 1), Ui.BORDER_STRONG);
         box.setCornerRadius(Ui.dp(this, 22));
         input.setBackground(box);
         input.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
         bar.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         int s = Ui.dp(this, 44);
-        TextView urgent = ChatUi.roundButton(this, "🚨", Color.rgb(220, 38, 38));
+        TextView urgent = ChatUi.roundButton(this, "🚨", Ui.DANGER);
         urgent.setOnClickListener(v -> send(true));
         LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(s, s);
         ulp.setMargins(Ui.dp(this, 8), 0, 0, 0);

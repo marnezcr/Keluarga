@@ -9,7 +9,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
@@ -18,7 +17,6 @@ import android.os.PowerManager;
 import android.os.Process;
 import android.provider.Settings;
 import android.view.Gravity;
-import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.ImageView;
@@ -50,43 +48,31 @@ public class ChildActivity extends Activity {
     private void consent() {
         formShown = true;
         LinearLayout l = Ui.column(this);
+        LinearLayout info = Ui.card(l);
+        Ui.cardTitle(info, "Setelah dipasang, orang tuamu dapat:");
+        for (String line : new String[]{"📍 melihat lokasi HP ini dan riwayat 7 hari",
+                "🔒 mengunci layar dan mengatur jam tidur",
+                "🔔 membunyikan alarm dan mengirim pesan",
+                "🔋 melihat baterai dan lama pemakaian aplikasi"})
+            Ui.body(info, line);
+        Ui.notice(info, "Aplikasi ini TIDAK membaca chat, SMS, foto, mikrofon, atau kamera. "
+                + "Selama aktif, selalu ada notifikasi di HP.", Ui.OK_TEXT, Ui.OK_BG, Ui.OK_BG);
 
-        LinearLayout infoCard = Ui.addCard(l);
-        Ui.sectionTitle(infoCard, "TRANSPARANSI & PERSETUJUAN");
-        Ui.text(infoCard, "Setelah dipasang, orang tuamu dapat:
-• melihat lokasi HP ini dan riwayat 7 hari
-"
-                + "• mengunci layar dan mengatur jam tidur
-• membunyikan alarm dan mengirim pesan
-"
-                + "• melihat baterai dan lama pemakaian aplikasi
-
-"
-                + "Aplikasi ini TIDAK membaca chat, SMS, foto, mikrofon, atau kamera. "
-                + "Selama aktif, selalu ada notifikasi di HP.", 14);
-
-        LinearLayout agreeBox = new LinearLayout(this);
-        agreeBox.setOrientation(LinearLayout.VERTICAL);
-        agreeBox.setBackground(Ui.roundBg(Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER, Ui.dp(this, 1), Ui.dp(this, 12)));
-        agreeBox.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        LinearLayout agree = Ui.card(l);
         consentBox = new CheckBox(this);
         consentBox.setText("Saya sudah membaca dan HP ini dipantau dengan sepengetahuan saya");
-        consentBox.setTextColor(Ui.TEXT_MAIN);
+        consentBox.setTextColor(Ui.TEXT);
         consentBox.setTextSize(14);
-        agreeBox.addView(consentBox);
-        infoCard.addView(agreeBox);
-
-        Ui.mutedText(infoCard, "Centang kotak di atas, lalu QR dan kode pemasangan akan muncul.", 13);
-
+        Ui.add(agree, consentBox);
+        Ui.caption(agree, "Centang di atas, lalu QR dan kode pemasangan akan muncul.");
         pairBox = new LinearLayout(this);
         pairBox.setOrientation(LinearLayout.VERTICAL);
-        Ui.add(l, pairBox);
-
+        Ui.add(agree, pairBox);
         consentBox.setOnCheckedChangeListener((v, on) -> {
             if (on) beginPairing();
             else { pollGen++; pairBox.removeAllViews(); }
         });
-        Ui.pageWithHeader(this, "Pemasangan HP Anak", "Hubungkan ke akun orang tua", false, l);
+        Ui.screen(this, "Pemasangan HP Anak", "Jaga Keluarga", null, l);
     }
 
     /** Minta kode baru ke server, tampilkan QR + kode, lalu tunggu orang tua memindai. */
@@ -94,8 +80,7 @@ public class ChildActivity extends Activity {
         if (pairBox == null) return;
         final int gen = ++pollGen;
         pairBox.removeAllViews();
-        LinearLayout card = Ui.addCard(pairBox);
-        Ui.mutedText(card, "Menyiapkan kode pemasangan…", 15);
+        Ui.caption(pairBox, "Menyiapkan kode…");
         new Thread(() -> {
             try {
                 String code = newCode();
@@ -107,13 +92,12 @@ public class ChildActivity extends Activity {
                 if (gen != pollGen) return;
                 String m = String.valueOf(e.getMessage());
                 if (m.toLowerCase(java.util.Locale.ROOT).contains("anonymous sign-ins are disabled"))
-                    m = "Login anonim belum diaktifkan di Supabase. Aktifkan "Allow anonymous sign-ins" di Authentication > Sign In / Providers, lalu tekan Coba lagi.";
+                    m = "Login anonim belum diaktifkan di Supabase. Aktifkan \"Allow anonymous sign-ins\" di Authentication > Sign In / Providers, lalu tekan Coba lagi.";
                 final String shown = m;
                 runOnUiThread(() -> {
                     pairBox.removeAllViews();
-                    LinearLayout errCard = Ui.addCard(pairBox);
-                    Ui.text(errCard, "Gagal menyiapkan kode: " + shown, 14);
-                    Ui.primaryButton(errCard, "Coba lagi", this::beginPairing);
+                    Ui.warnNotice(pairBox, "Gagal menyiapkan kode: " + shown);
+                    Ui.primaryButton(pairBox, "Coba lagi", this::beginPairing);
                 });
             }
         }).start();
@@ -134,21 +118,23 @@ public class ChildActivity extends Activity {
 
     private void showCode(String code, Bitmap bmp) {
         pairBox.removeAllViews();
-        LinearLayout qrCard = Ui.addCard(pairBox);
-        Ui.sectionTitle(qrCard, "PINDAI QR ATAU KETIK KODE");
-        Ui.mutedText(qrCard, "Di HP orang tua: pilih Tambah anak, lalu scan QR ini atau ketik kodenya.", 14);
+        Ui.body(pairBox, "Di HP orang tua: Tambah anak, lalu scan QR ini atau ketik kodenya.");
         ImageView iv = new ImageView(this);
         iv.setImageBitmap(bmp);
         iv.setAdjustViewBounds(true);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 240), Ui.dp(this, 240));
+        iv.setBackground(Ui.shape(this, Ui.SURFACE, Ui.BORDER, 16));
+        iv.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 260), Ui.dp(this, 260));
         lp.gravity = Gravity.CENTER_HORIZONTAL;
-        lp.setMargins(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-        qrCard.addView(iv, lp);
-        TextView t = Ui.text(qrCard, code.substring(0, 4) + " " + code.substring(4), 32);
+        lp.topMargin = Ui.dp(this, 8);
+        pairBox.addView(iv, lp);
+        TextView t = Ui.tv(this, code.substring(0, 4) + " " + code.substring(4), 32, Ui.TEAL, true);
         t.setGravity(Gravity.CENTER);
-        t.setTextColor(Ui.PRIMARY);
         t.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        Ui.mutedText(qrCard, "Menunggu orang tua… Kode berlaku 10 menit dan diperbarui otomatis.", 13);
+        t.setBackground(Ui.shape(this, Ui.TEAL_SOFT, 0, 12));
+        t.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        pairBox.addView(t, Ui.margins(this, android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 0, 12, 0, 4));
+        Ui.caption(pairBox, "Menunggu orang tua… Kode berlaku 10 menit dan diperbarui otomatis.");
     }
 
     /** Dijalankan di thread terpisah: tanya server tiap 2 detik sampai kode dipakai. */
@@ -158,6 +144,7 @@ public class ChildActivity extends Activity {
                 JSONObject s = (JSONObject) Api.rpc(this, "child_pair_status", Api.args("p_code", code));
                 String state = s.optString("state");
                 if (state.equals("done")) {
+                    // simpan walau layar sedang ditutup: perangkat sudah terdaftar di server
                     Store.put(this, "device", s.getString("id"));
                     Store.put(this, "role", "child");
                     if (gen == pollGen) runOnUiThread(this::home);
@@ -167,7 +154,7 @@ public class ChildActivity extends Activity {
                     if (gen == pollGen) runOnUiThread(this::beginPairing);
                     return;
                 }
-            } catch (Exception ignored) { }
+            } catch (Exception ignored) { /* jaringan putus sebentar: coba lagi */ }
             try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
         }
     }
@@ -191,18 +178,10 @@ public class ChildActivity extends Activity {
         return false;
     }
 
-    private void step(LinearLayout l, boolean done, String label, Runnable action) {
-        Button b = Ui.button(l, (done ? "✅ " : "⬜ ") + label, () -> {
+    private void step(LinearLayout l, boolean done, String label, String hint, Runnable action) {
+        Ui.checkRow(l, done, label, hint, () -> {
             try { action.run(); } catch (Exception e) { Ui.toast(this, "Buka lewat Pengaturan HP: " + label); }
         });
-        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        b.setTextAlignment(android.view.View.TEXT_ALIGNMENT_VIEW_START);
-        b.setBackground(Ui.roundBg(
-                done ? Ui.SUCCESS_SOFT : Ui.BG_CARD,
-                done ? Ui.PRIMARY_BORDER : Ui.BORDER_INPUT,
-                Ui.dp(this, 1),
-                Ui.dp(this, 12)));
-        b.setTextColor(done ? Ui.PRIMARY : Ui.TEXT_MAIN);
     }
 
     private void askMessage() {
@@ -241,24 +220,31 @@ public class ChildActivity extends Activity {
     private void home() {
         LinearLayout l = Ui.column(this);
 
-        // Kartu Aksi Cepat (Grid 2x2)
-        LinearLayout actionCard = Ui.addCard(l);
-        Ui.sectionTitle(actionCard, "AKSI CEPAT");
-        LinearLayout r1 = Ui.gridRow(actionCard);
-        Ui.gridCell(r1, "✅ Sudah Sampai", Ui.PRIMARY_SOFT, Ui.PRIMARY_BORDER, Ui.PRIMARY, false, () -> ChildActions.arrived(this));
-        Ui.gridCell(r1, "⏰ Minta Waktu", Ui.BG_CARD, Ui.BORDER_INPUT, Ui.TEXT_MAIN, true, () -> ChildActions.requestTime(this));
-        LinearLayout r2 = Ui.gridRow(actionCard);
-        Ui.gridCell(r2, "💬 Chat Orang Tua", Ui.BG_CARD, Ui.BORDER_INPUT, Ui.TEXT_MAIN, false, this::askMessage);
-        Ui.gridCell(r2, "👨‍👩‍👧 Ruang Keluarga", Ui.BG_CARD, Ui.BORDER_INPUT, Ui.TEXT_MAIN, true, () -> startActivity(new Intent(this, FamilyChatActivity.class)));
+        // Aksi anak: grid 2x2
+        LinearLayout acts = Ui.card(l);
+        Ui.cardTitle(acts, "Aksi cepat");
+        Ui.gridRow(acts,
+                Ui.primary(this, "✅ Saya sudah sampai", () -> ChildActions.arrived(this)),
+                Ui.secondary(this, "⏰ Minta tambahan waktu", () -> ChildActions.requestTime(this)));
+        Ui.gridRow(acts,
+                Ui.secondary(this, "💬 Pesan ke orang tua", this::askMessage),
+                Ui.secondary(this, "👨‍👩‍👧 Ruang keluarga", () -> startActivity(new Intent(this, FamilyChatActivity.class))));
 
-        Ui.dangerSolidButton(l, "🆘 SOS — Minta Bantuan Orang Tua", () -> ChildActions.sos(this));
+        // SOS merah lembut
+        Button sos = Ui.dangerButton(l, "🆘 SOS — minta bantuan orang tua", () -> ChildActions.sos(this));
+        sos.setMinHeight(Ui.dp(this, 56));
+        sos.setMinimumHeight(Ui.dp(this, 56));
+        sos.setTextSize(16);
+        ((LinearLayout.LayoutParams) sos.getLayoutParams()).bottomMargin = Ui.dp(this, 12);
+        ((LinearLayout.LayoutParams) sos.getLayoutParams()).topMargin = Ui.dp(this, 4);
 
         final boolean hidden = Store.p(this).getBoolean("perms_hidden", false);
         if (hidden) {
-            LinearLayout lockCard = Ui.addCard(l);
-            Ui.text(lockCard, "🔒 Menu izin disembunyikan", 16);
-            Ui.mutedText(lockCard, "Orang tua dapat menampilkannya lagi dari aplikasi mereka. Untuk berhenti dipantau, minta orang tua menghapus perangkat ini dari aplikasinya.", 14);
-            Ui.pageWithHeader(this, "HP Anak Terhubung", "Dipantau dengan sepengetahuanmu", false, l);
+            LinearLayout card = Ui.card(l);
+            Ui.cardTitle(card, "🔒 Menu izin disembunyikan");
+            Ui.caption(card, "Orang tua dapat menampilkannya lagi dari aplikasi mereka.");
+            Ui.caption(card, "Untuk berhenti dipantau, minta orang tua menghapus perangkat ini dari aplikasinya.");
+            Ui.screen(this, "HP Anak", "Terhubung dengan orang tua", null, l);
             boolean fine0 = has(Manifest.permission.ACCESS_FINE_LOCATION);
             if (fine0) {
                 try { startForegroundService(new Intent(this, ChildService.class)); }
@@ -270,73 +256,68 @@ public class ChildActivity extends Activity {
 
         boolean fine = has(Manifest.permission.ACCESS_FINE_LOCATION);
         boolean notif = Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS);
-        boolean step1 = fine && notif;
         boolean background = Build.VERSION.SDK_INT < 29 || has(Manifest.permission.ACCESS_BACKGROUND_LOCATION);
         DevicePolicyManager dpm = getSystemService(DevicePolicyManager.class);
         ComponentName admin = new ComponentName(this, AdminReceiver.class);
-        boolean step3 = dpm.isAdminActive(admin);
-        Uri pkg = Uri.parse("package:" + getPackageName());
-        boolean step4 = Settings.canDrawOverlays(this);
-        boolean step5 = usageAllowed();
-        boolean step6 = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
-        boolean step7 = has(Manifest.permission.CAMERA) && has(Manifest.permission.RECORD_AUDIO);
-        boolean step8 = guardOn();
+        boolean adminOn = dpm.isAdminActive(admin);
+        boolean overlay = Settings.canDrawOverlays(this);
+        boolean usage = usageAllowed();
+        boolean battery = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+        boolean camMic = has(Manifest.permission.CAMERA) && has(Manifest.permission.RECORD_AUDIO);
+        boolean guard = guardOn();
+        boolean[] states = {fine && notif, background, adminOn, overlay, usage, battery, camMic, guard};
+        int active = 0;
+        for (boolean ok : states) if (ok) active++;
 
-        int activeCount = (step1 ? 1 : 0) + (background ? 1 : 0) + (step3 ? 1 : 0) + (step4 ? 1 : 0)
-                + (step5 ? 1 : 0) + (step6 ? 1 : 0) + (step7 ? 1 : 0) + (step8 ? 1 : 0);
+        // Checklist izin + ringkasan jumlah izin aktif
+        LinearLayout perms = Ui.card(l);
+        Ui.cardTitle(perms, "Izin aplikasi");
+        LinearLayout sum = Ui.row(this);
+        TextView cnt = Ui.tv(this, active + " dari " + states.length + " izin aktif", 14, Ui.TEXT, true);
+        sum.addView(cnt, new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        boolean all = active == states.length;
+        sum.addView(Ui.badge(this, all ? "Lengkap" : "Belum lengkap", all ? Ui.OK_TEXT : Ui.WARN_TEXT, all ? Ui.OK_BG : Ui.WARN_BG));
+        Ui.add(perms, sum);
+        Ui.progress(perms, active, states.length);
+        Ui.caption(perms, "Aktifkan semua izin, urut dari atas.");
 
-        LinearLayout permCard = Ui.addCard(l);
-        LinearLayout permHead = new LinearLayout(this);
-        permHead.setOrientation(LinearLayout.HORIZONTAL);
-        permHead.setGravity(Gravity.CENTER_VERTICAL);
-        permHead.setPadding(0, 0, 0, Ui.dp(this, 8));
-        TextView pt = new TextView(this);
-        pt.setText("IZIN PERANGKAT");
-        pt.setTextSize(13);
-        pt.setTextColor(Ui.PRIMARY);
-        pt.setTypeface(Typeface.DEFAULT_BOLD);
-        permHead.addView(pt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        permHead.addView(Ui.badge(this, activeCount + "/8 Aktif",
-                activeCount == 8 ? Ui.SUCCESS_SOFT : Ui.WARN_SOFT,
-                activeCount == 8 ? Ui.PRIMARY : Ui.WARN));
-        permCard.addView(permHead);
-        Ui.mutedText(permCard, "Aktifkan semua izin (urut dari atas):", 13);
-
-        step(permCard, step1, "1. Lokasi akurat & notifikasi", () -> requestPermissions(Build.VERSION.SDK_INT >= 33
+        step(perms, states[0], "1. Lokasi akurat & notifikasi", null, () -> requestPermissions(Build.VERSION.SDK_INT >= 33
                 ? new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS}
                 : new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1));
 
-        step(permCard, background, "2. Lokasi: Izinkan sepanjang waktu", () -> {
+        step(perms, states[1], "2. Lokasi: Izinkan sepanjang waktu", null, () -> {
             if (Build.VERSION.SDK_INT >= 29) requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, 2);
         });
 
-        step(permCard, step3, "3. Admin perangkat (untuk mengunci)", () -> startActivity(
+        step(perms, states[2], "3. Admin perangkat (untuk mengunci)", null, () -> startActivity(
                 new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                         .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
                         .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Agar orang tua dapat mengunci layar HP ini.")));
 
-        step(permCard, step4, "4. Tampil di atas aplikasi lain (layar kunci)",
+        Uri pkg = Uri.parse("package:" + getPackageName());
+        step(perms, states[3], "4. Tampil di atas aplikasi lain (layar kunci)", null,
                 () -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)));
-        step(permCard, step5, "5. Akses data pemakaian",
+        step(perms, states[4], "5. Akses data pemakaian", null,
                 () -> startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
-        step(permCard, step6, "6. Jangan batasi baterai", () -> startActivity(
-                new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)));
+        step(perms, states[5], "6. Jangan batasi baterai", null, () -> startActivity(
+                        new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)));
 
-        step(permCard, step7,
-                "7. Kamera & mikrofon (hanya dipakai bila HP ini tertinggal dan orang tua perlu menemukannya; "
-                        + "selalu tampil ikon kamera/mikrofon dan notifikasi saat dipakai)",
+        step(perms, states[6], "7. Kamera & mikrofon",
+                "Hanya dipakai bila HP ini tertinggal dan orang tua perlu menemukannya; "
+                        + "selalu tampil ikon kamera/mikrofon dan notifikasi saat dipakai",
                 () -> requestPermissions(new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, 7));
 
-        step(permCard, step8, "8. Penjaga Pengaturan (Aksesibilitas): mencegah Pengaturan HP dipakai untuk mencopot aplikasi ini",
+        step(perms, states[7], "8. Penjaga Pengaturan (Aksesibilitas)",
+                "Mencegah Pengaturan HP dipakai untuk mencopot aplikasi ini",
                 () -> {
-                    if (guardOn()) {
+                    if (guardOn()) { // layar Aksesibilitas sengaja ditutup penjaga ini agar anak tidak bisa mematikannya
                         Ui.toast(this, "Sudah aktif ✅. Layar Aksesibilitas memang langsung ditutup oleh penjaga; untuk mematikannya, orang tua melepas perangkat ini dari aplikasi orang tua.");
                     } else startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
                 });
 
-        Ui.softButton(permCard, "💾 Simpan & sembunyikan menu izin", this::hidePerms);
-        Ui.mutedText(l, "Untuk berhenti dipantau, minta orang tua menghapus perangkat ini dari aplikasinya.", 13);
-        Ui.pageWithHeader(this, "HP Anak Terhubung", "Dipantau dengan sepengetahuanmu", false, l);
+        Ui.primaryButton(perms, "💾 Simpan & sembunyikan menu izin", this::hidePerms);
+        Ui.caption(l, "Untuk berhenti dipantau, minta orang tua menghapus perangkat ini dari aplikasinya.");
+        Ui.screen(this, "HP Anak", "Terhubung dengan orang tua", null, l);
         syncPerms();
 
         if (fine) {

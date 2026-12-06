@@ -3,6 +3,7 @@ package id.keluarga.jaga;
 import android.app.Activity;
 import android.os.Bundle;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
@@ -35,30 +36,30 @@ public class AppsActivity extends Activity {
         id = getIntent().getStringExtra("id");
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Ui.BG);
         root.setFitsSystemWindows(true);
-        root.setBackgroundColor(Ui.BG_MAIN);
+        Ui.Header hd = Ui.header(this, "Aplikasi saat terkunci", "Pilih yang tetap boleh dibuka anak", this::finish);
+        root.addView(hd.view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        Ui.header(this, root, "Aplikasi Diizinkan", "Tetap bisa dibuka saat HP terkunci", true);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        int p = Ui.dp(this, 16);
+        body.setPadding(p, p, p, p);
 
-        LinearLayout body = Ui.column(this);
-        info = Ui.mutedText(body, "Memuat daftar aplikasi dari HP anak…", 13);
+        LinearLayout infoCard = Ui.card(body);
+        info = Ui.tv(this, "Memuat daftar aplikasi dari HP anak…", 13, Ui.TEXT2, false);
+        Ui.add(infoCard, info);
 
-        search = Ui.input(body, "🔍 Cari nama atau paket aplikasi", android.text.InputType.TYPE_CLASS_TEXT);
+        search = Ui.input(body, "Cari aplikasi", InputType.TYPE_CLASS_TEXT);
         search.setSingleLine(true);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { applyFilter(); }
             @Override public void afterTextChanged(Editable s) { }
         });
-
-        LinearLayout listCard = new LinearLayout(this);
-        listCard.setOrientation(LinearLayout.VERTICAL);
-        listCard.setBackground(Ui.roundBg(Ui.BG_CARD, Ui.BORDER_SOFT, Ui.dp(this, 1), Ui.dp(this, 16)));
-        listCard.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        ((LinearLayout.LayoutParams) search.getLayoutParams()).bottomMargin = Ui.dp(this, 12);
 
         ListView lv = new ListView(this);
-        lv.setDivider(new android.graphics.drawable.ColorDrawable(Ui.BORDER_SOFT));
-        lv.setDividerHeight(Ui.dp(this, 1));
         adapter = new BaseAdapter() {
             @Override public int getCount() { return shown.size(); }
             @Override public Object getItem(int i) { return shown.get(i); }
@@ -70,8 +71,8 @@ public class AppsActivity extends Activity {
                 cb.setText(a[1]);
                 cb.setTag(a[0]);
                 cb.setTextSize(15);
-                cb.setTextColor(Ui.TEXT_MAIN);
-                cb.setPadding(Ui.dp(AppsActivity.this, 6), Ui.dp(AppsActivity.this, 12), 0, Ui.dp(AppsActivity.this, 12));
+                cb.setTextColor(Ui.TEXT);
+                cb.setPadding(Ui.dp(AppsActivity.this, 8), Ui.dp(AppsActivity.this, 14), Ui.dp(AppsActivity.this, 12), Ui.dp(AppsActivity.this, 14));
                 cb.setChecked(checked.contains(a[0]));
                 cb.setOnClickListener(x -> {
                     String pkg = (String) x.getTag();
@@ -82,20 +83,20 @@ public class AppsActivity extends Activity {
             }
         };
         lv.setAdapter(adapter);
-        listCard.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        cardLp.setMargins(0, 0, 0, Ui.dp(this, 12));
-        body.addView(listCard, cardLp);
-
-        Ui.primaryButton(body, "Simpan Pilihan", this::save);
+        lv.setDivider(new android.graphics.drawable.ColorDrawable(Ui.BORDER));
+        lv.setDividerHeight(Math.max(1, Ui.dp(this, 1)));
+        lv.setBackground(Ui.shape(this, Ui.SURFACE, Ui.BORDER, 16));
+        lv.setClipToOutline(true);
+        body.addView(lv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        Ui.primaryButton(body, "Simpan", this::save);
+        ((LinearLayout.LayoutParams) body.getChildAt(body.getChildCount() - 1).getLayoutParams()).topMargin = Ui.dp(this, 12);
         root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
         load();
     }
 
     private void updateInfo() {
-        info.setText("Dicentang = tetap bisa dibuka anak saat HP terkunci. "
+        info.setText("Dicentang = tetap bisa dibuka anak saat HP terkunci (tombolnya muncul di layar kunci). "
                 + checked.size() + " dipilih. Butuh izin “Akses data pemakaian” (langkah 5) di HP anak.");
     }
 
@@ -127,8 +128,7 @@ public class AppsActivity extends Activity {
                     applyFilter();
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> info.setText("Gagal memuat: " + e.getMessage() + "
-Jalankan ulang schema.sql di Supabase bila belum."));
+                runOnUiThread(() -> info.setText("Gagal memuat: " + e.getMessage() + "\nJalankan ulang schema.sql di Supabase bila belum."));
             }
         });
     }

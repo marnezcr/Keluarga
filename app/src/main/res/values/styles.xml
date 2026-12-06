@@ -1,11 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/bg_main</item>
-        <item name="android:colorPrimary">@color/primary</item>
-        <item name="android:colorPrimaryDark">@color/primary</item>
-        <item name="android:colorAccent">@color/primary</item>
-        <item name="android:statusBarColor">@color/primary</item>
-        <item name="android:navigationBarColor">@color/bg_main</item>
+    <!-- Soft Teal: tanpa ActionBar bawaan (setiap layar memakai header sendiri), status bar menyatu dengan #0F766E -->
+    <style name="JagaTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#0F766E</item>
+        <item name="android:colorPrimaryDark">#0F766E</item>
+        <item name="android:colorAccent">#0F766E</item>
+        <item name="android:colorControlActivated">#0F766E</item>
+        <item name="android:colorControlHighlight">#220F766E</item>
+        <item name="android:statusBarColor">#0F766E</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#0F766E</item>
+        <item name="android:windowBackground">@color/jaga_bg</item>
+        <item name="android:textColorPrimary">#0F172A</item>
+        <item name="android:textColorSecondary">#64748B</item>
+        <item name="android:alertDialogTheme">@style/JagaDialog</item>
+    </style>
+
+    <style name="JagaDialog" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#0F766E</item>
+        <item name="android:colorControlActivated">#0F766E</item>
+        <item name="android:windowBackground">@drawable/bg_dialog</item>
+        <item name="android:textColorPrimary">#0F172A</item>
+        <item name="android:textColorSecondary">#64748B</item>
     </style>
 </resources>
