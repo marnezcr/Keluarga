@@ -284,18 +284,31 @@ alter table public.commands add constraint commands_type_check check (type in ('
 insert into storage.buckets (id, name, public) values ('media', 'media', false)
   on conflict (id) do nothing;
 
+-- Tabel devices ditutup untuk akun biasa, jadi kebijakan Storage tidak boleh membacanya langsung
+-- (error "permission denied for table devices"). Pemeriksaan dipindah ke fungsi security definer.
+create or replace function public.media_can_write(p_folder text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from devices d where d.id::text = p_folder and d.child_id = auth.uid());
+$$;
+
+create or replace function public.media_can_read(p_folder text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from devices d where d.id::text = p_folder
+    and (d.child_id = auth.uid() or d.family_id in (select family_id from family_members where user_id = auth.uid())));
+$$;
+
+revoke all on function public.media_can_write(text), public.media_can_read(text) from public, anon;
+grant execute on function public.media_can_write(text), public.media_can_read(text) to authenticated;
+
 -- Hanya HP anak sendiri yang boleh mengunggah, ke folder bernama id perangkatnya sendiri
 drop policy if exists "jaga: anak unggah media sendiri" on storage.objects;
 create policy "jaga: anak unggah media sendiri" on storage.objects for insert to authenticated
-  with check (bucket_id = 'media' and exists (
-    select 1 from devices d where d.id::text = (storage.foldername(name))[1] and d.child_id = auth.uid()));
+  with check (bucket_id = 'media' and public.media_can_write((storage.foldername(name))[1]));
 
 -- Hanya orang tua/keluarga pemilik perangkat itu yang boleh membaca
 drop policy if exists "jaga: keluarga baca media" on storage.objects;
 create policy "jaga: keluarga baca media" on storage.objects for select to authenticated
-  using (bucket_id = 'media' and exists (
-    select 1 from devices d where d.id::text = (storage.foldername(name))[1]
-      and (d.child_id = auth.uid() or d.family_id in (select family_id from family_members where user_id = auth.uid()))));
+  using (bucket_id = 'media' and public.media_can_read((storage.foldername(name))[1]));
 
 -- HP anak melapor setelah berhasil mengunggah
 create or replace function public.report_media(p_id uuid, p_kind text, p_path text) returns void
@@ -701,6 +714,47 @@ begin
     from family_chat m where m.family_id = fam and m.id > base order by m.id limit 100) x);
 end $$;
 
+-- ===== v1.20: aplikasi yang boleh dibuka anak saat HP terkunci (dipilih orang tua dari daftar aplikasi di HP anak) =====
+alter table public.devices add column if not exists allowed_apps jsonb not null default '[]'::jsonb;
+
+create table if not exists public.device_apps (
+  device_id uuid primary key references public.devices(id) on delete cascade,
+  apps jsonb not null default '[]'::jsonb,   -- [{"p":"com.whatsapp","n":"WhatsApp"}, ...]
+  updated_at timestamptz not null default now()
+);
+alter table public.device_apps enable row level security;
+revoke all on public.device_apps from anon, authenticated;
+
+-- HP anak melaporkan daftar aplikasi terpasang
+create or replace function public.report_apps(p_id uuid, p_apps jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _is_child(p_id);
+  if jsonb_typeof(p_apps) <> 'array' or octet_length(p_apps::text) > 200000 then raise exception 'daftar aplikasi tidak valid'; end if;
+  insert into device_apps(device_id, apps, updated_at) values (p_id, p_apps, now())
+    on conflict (device_id) do update set apps = excluded.apps, updated_at = now();
+end $$;
+
+-- Orang tua membaca daftar aplikasi di HP anak
+create or replace function public.get_apps(p_id uuid) returns json
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _is_parent(p_id);
+  return coalesce((select json_build_object('apps', a.apps, 'at', a.updated_at) from device_apps a where a.device_id = p_id),
+                  json_build_object('apps', '[]'::json, 'at', null));
+end $$;
+
+-- Orang tua menentukan aplikasi yang boleh dibuka saat terkunci (daftar nama paket)
+create or replace function public.set_allowed_apps(p_id uuid, p_apps jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _is_parent(p_id);
+  if jsonb_typeof(p_apps) <> 'array' or jsonb_array_length(p_apps) > 60 or octet_length(p_apps::text) > 8000 then
+    raise exception 'daftar aplikasi tidak valid (maks. 60)';
+  end if;
+  update devices set allowed_apps = p_apps where id = p_id;
+end $$;
+
 -- hanya pengguna yang sudah masuk yang boleh memanggil
 do $$
 declare f record;
@@ -709,7 +763,7 @@ begin
     where n.nspname = 'public' and p.proname in ('_is_parent','_is_child','create_pair_code','pair_device',
       'list_devices','get_device','get_history','get_alerts','set_lock','send_command','set_rules',
       'remove_device','watch_device','report_state','report_media','fetch_commands','add_alert','get_requests','answer_time','request_time',
-      'child_start_pair','child_pair_status','claim_child','set_perms_hidden','chat_send','chat_fetch','_chat_ctx',
+      'child_start_pair','child_pair_status','claim_child','set_perms_hidden','media_can_write','media_can_read','report_apps','get_apps','set_allowed_apps','chat_send','chat_fetch','_chat_ctx',
       'create_family_invite','join_family','family_info','leave_family','_my_family','_gen_code')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);

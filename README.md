@@ -60,7 +60,7 @@ Bagikan APK yang sama. Mereka cukup memasang, memilih **Saya Orang Tua**, lalu *
 3. HP orang tua: **+ Tambah anak** > **Scan QR dari HP anak** (atau **Masukkan kode**) > isi nama anak > Tambah.
    HP anak otomatis berpindah ke layar izin begitu terhubung.
 4. HP anak: aktifkan izin nomor 1 sampai 6 sampai semua ✅.
-5. Orang tua: buka nama anak; atur zona di 📍, jam tidur dan nomor telepon di ⚙️. Zona dibuat di posisi anak saat ini, jadi tambahkan saat anak sedang berada di rumah atau sekolah.
+5. Orang tua: buka nama anak; atur zona di 📍, jam tidur di ⚙️. Zona dibuat di posisi anak saat ini, jadi tambahkan saat anak sedang berada di rumah atau sekolah.
 
 Scan QR memakai pemindai Google (Google Play Services), tanpa izin kamera. Bila HP orang tua tidak punya Play Services, pakai **Masukkan kode**.
 
@@ -102,7 +102,7 @@ Orang tua: buka nama anak > **Hapus perangkat ini**. Saat HP anak online (paling
 Android tidak mengizinkan aplikasi menghapus dirinya sendiri secara diam-diam, jadi langkah terakhir butuh satu ketukan **OK** di HP anak. Selama belum diketuk, aplikasi sudah tidak aktif sama sekali (tanpa layanan, lokasi, atau kontrol), dan bila dibuka hanya menampilkan layar "Hapus aplikasi ini". Bila HP anak sedang offline, pelepasan baru terjadi saat HP kembali online.
 
 ## Layar kunci dan tombol telepon
-Saat HP dikunci, layar kunci hanya dibuka untuk aplikasi telepon (menelepon orang tua atau telepon masuk; tombol panggilan darurat 112 sudah dihapus dari layar kunci). Begitu anak berpindah ke aplikasi lain, misalnya lewat Recents, layar kunci dipasang lagi dalam ~2 sampai 4 detik. Ini memakai izin **Akses data pemakaian** (langkah 5 di HP anak); tanpa izin itu kunci hanya dilepas selama ada panggilan telepon sungguhan.
+Saat HP dikunci, layar kunci hanya dibuka untuk aplikasi telepon ketika ada **panggilan masuk atau yang sedang berlangsung** (mis. orang tua menelepon anak). Tombol "Telepon orang tua" sudah dihapus sejak v1.19 karena membuka celah ke aplikasi lain; anak menghubungi orang tua lewat tombol pesan, ruang keluarga, atau SOS di layar kunci. Tombol panggilan darurat 112 juga sudah dihapus dari layar kunci. Begitu anak berpindah ke aplikasi lain, misalnya lewat Recents, layar kunci dipasang lagi dalam ~2 sampai 4 detik. Ini memakai izin **Akses data pemakaian** (langkah 5 di HP anak); tanpa izin itu kunci hanya dilepas selama ada panggilan telepon sungguhan.
 
 ## Foto & rekam suara jarak jauh (menemukan HP yang tertinggal)
 Di layar anak (HP orang tua) ada tiga tombol baru: **Ambil foto (kamera belakang)**, **Ambil foto (kamera depan)**, **Rekam suara 15 detik**. Hasilnya tampil otomatis di HP orang tua begitu HP anak online (±4 detik).
@@ -113,6 +113,17 @@ Ini sengaja **tidak dibuat diam-diam**:
 - HP anak perlu mengaktifkan langkah 7 (Kamera & mikrofon) di layar izin.
 
 Cocok untuk menemukan HP yang tertinggal (lihat sekeliling lewat kamera, atau dengar suara sekitar), bukan untuk memantau diam-diam.
+
+### Aplikasi yang boleh dibuka saat terkunci (v1.20)
+Di layar anak (HP orang tua) ada tombol **📱 Aplikasi yang boleh dibuka saat terkunci**: daftar semua aplikasi di HP anak (dikirim HP anak tiap ±5 menit atau saat berubah), dengan kotak cari. Yang dicentang muncul sebagai tombol di layar kunci; setelah diketuk aplikasinya terbuka dan layar kunci menyingkir selama anak berada di aplikasi itu. Begitu anak pindah ke aplikasi lain (atau Home/Recents), layar kunci terpasang lagi dalam ±2 detik. Layar sistem seperti menu berbagi, dialog izin, dan pemilih file tidak dianggap pindah. Musik/video dari aplikasi lain tetap dibisukan saat terkunci.
+- Syarat di HP anak: izin **Akses data pemakaian** (langkah 5), karena itu cara layar kunci tahu aplikasi mana yang tampil. Tanpa izin itu, tombol aplikasi tidak muncul dan kunci tetap total.
+- Maksimal 60 aplikasi. Jalankan ulang `supabase/schema.sql` (kolom `allowed_apps`, tabel `device_apps`, fungsi `report_apps`, `get_apps`, `set_allowed_apps`).
+
+### Tombol telepon layar kunci dihapus (v1.19)
+Tombol **📞 Telepon orang tua** di layar kunci HP anak dihapus beserta jeda 45 detiknya, karena membuka aplikasi telepon bisa dipakai anak untuk berpindah ke aplikasi lain. Kolom nomor telepon di aturan orang tua juga dihapus. Panggilan masuk (mis. dari orang tua) tetap bisa dijawab.
+
+### Perbaikan unggah foto/rekaman (v1.18)
+Error "Foto gagal: ... 403 ... permission denied for table devices": kebijakan Storage membaca tabel `devices` langsung padahal tabel itu ditutup untuk akun biasa. Kini pemeriksaan lewat fungsi `media_can_write` / `media_can_read`. Cukup jalankan ulang `supabase/schema.sql` (atau hanya `perbaikan-storage.sql`); APK tidak perlu diganti.
 
 ### Tampilan chat lebih rapi (v1.17)
 Ruang keluarga memakai gelembung pesan: pesan Anda di kanan (hijau), pesan anggota lain di kiri dengan nama dan perannya, jam di tiap gelembung, pesan 🚨 PENTING berlatar merah muda. Baris ketik berbentuk kapsul dengan tombol bulat 🚨 dan ➤. Layar kunci memakai gelembung yang sama. Tampilan menggulir ke pesan terbaru hanya bila Anda sedang di bagian bawah, sehingga tidak mengganggu saat membaca pesan lama.
@@ -151,7 +162,7 @@ Saat HP dikunci, suara yang masih berjalan di latar belakang (YouTube, musik, vi
 - Peringatan "HP tidak aktif" hanya muncul bila HP orang tua menyala, online, dan aplikasinya berjalan.
 - Kunci memakai kunci layar Android ditambah layar penutup. Anak yang paham pengaturan masih bisa mengakalinya
   (paksa berhenti, mematikan admin, safe mode). Admin dimatikan akan memicu peringatan; paksa berhenti hanya terlihat sebagai "Offline".
-- Selama layar penutup tampil, tombol telepon memberi jeda 45 detik; penutup juga disembunyikan saat ada panggilan.
+- Layar penutup disembunyikan hanya saat ada panggilan telepon.
 - Layanan menahan CPU agar responsif, jadi baterai HP anak lebih boros.
 - Peringatan ke orang tua diperiksa tiap ~30 detik (bukan push FCM) dan bisa tertunda saat HP orang tua tidur.
 - Admin Supabase bisa membaca data semua keluarga di project-nya; beri tahu pengguna lain bila Anda menyediakan layanan ini untuk mereka.

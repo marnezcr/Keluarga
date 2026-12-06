@@ -89,7 +89,8 @@ public class DeviceActivity extends Activity {
             } catch (Exception e) { Ui.toast(this, "Tidak ada aplikasi peta/browser"); }
         });
         Ui.button(l, "📍 Zona (Rumah, Sekolah, dll.)", this::zonesDialog);
-        Ui.button(l, "⚙️ Jam tidur dan nomor telepon", this::rules);
+        Ui.button(l, "📱 Aplikasi yang boleh dibuka saat terkunci", () -> startActivity(new Intent(this, AppsActivity.class).putExtra("id", id)));
+        Ui.button(l, "⚙️ Jam tidur", this::rules);
         Ui.button(l, "Hapus perangkat ini", this::remove);
         usage = Ui.text(l, "", 14);
         android.widget.ScrollView s = new android.widget.ScrollView(this);
@@ -281,11 +282,8 @@ public class DeviceActivity extends Activity {
         Ui.text(l, "Jam tidur (HP terkunci otomatis). Kosongkan untuk mematikan.", 14);
         EditText from = Ui.input(l, "Mulai, contoh 21:00", InputType.TYPE_CLASS_DATETIME);
         EditText to = Ui.input(l, "Selesai, contoh 05:00", InputType.TYPE_CLASS_DATETIME);
-        Ui.text(l, "Nomor telepon orang tua (tombol di layar kunci)", 14);
-        EditText phone = Ui.input(l, "08…", InputType.TYPE_CLASS_PHONE);
         from.setText(dev.optString("sleep_start"));
         to.setText(dev.optString("sleep_end"));
-        phone.setText(dev.optString("parent_phone"));
         new AlertDialog.Builder(this).setTitle("Aturan").setView(l).setNegativeButton("Batal", null)
                 .setPositiveButton("Simpan", (d, w) -> {
                     String a = from.getText().toString().trim(), b = to.getText().toString().trim();
@@ -295,7 +293,7 @@ public class DeviceActivity extends Activity {
                         return;
                     }
                     JSONArray z = dev.optJSONArray("zones");
-                    saveRules(a, b, z == null ? new JSONArray() : z, phone.getText().toString().trim(), "Aturan disimpan");
+                    saveRules(a, b, z == null ? new JSONArray() : z, dev.optString("parent_phone"), "Aturan disimpan");
                 }).show();
     }
 

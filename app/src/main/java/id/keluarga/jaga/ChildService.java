@@ -138,13 +138,25 @@ public class ChildService extends Service implements LocationListener {
             int mode = getSystemService(AudioManager.class).getMode();
             boolean tel = mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE; // bukan VoIP/aplikasi lain
             boolean exempt = false;
-            if (lock && (tel || overlay.dialing())) {
-                if (overlay.grace()) exempt = true;
-                else if (fg.available()) exempt = isDialer(fg.top());
-                else exempt = tel; // tanpa izin Akses data pemakaian: hanya saat benar-benar ada panggilan
+            if (lock && tel) { // hanya saat ada panggilan masuk/berlangsung (mis. orang tua menelepon)
+                if (fg.available()) exempt = isDialer(fg.top());
+                else exempt = true; // tanpa izin Akses data pemakaian: layar kunci dilepas selama panggilan
             }
-            overlay.show(lock && !exempt, Store.get(ChildService.this, "phone"));
-            quiet(lock);
+            // Aplikasi pilihan orang tua (mis. WhatsApp) tetap bisa dibuka saat terkunci; perlu izin Akses data pemakaian
+            boolean allowExempt = false;
+            if (lock && !exempt && fg.available()) {
+                java.util.Set<String> ok = allowedApps();
+                if (!ok.isEmpty()) {
+                    if (overlay.grace()) allowExempt = true;
+                    else {
+                        String top = fg.top();
+                        allowExempt = ok.contains(top) || (lastAllowExempt && isNeutral(top));
+                    }
+                }
+            }
+            lastAllowExempt = allowExempt;
+            overlay.show(lock && !exempt && !allowExempt);
+            quiet(lock && !allowExempt);
             GuardService.locked = lock;
             if (lock != statusBarOff) { statusBarOff = lock; Owner.statusBar(ChildService.this, lock); } // Device Owner: tanpa panel notifikasi/Pengaturan Cepat saat dikunci
             h.postDelayed(this, 2000);
@@ -184,6 +196,54 @@ public class ChildService extends Service implements LocationListener {
                     Store.p(this).edit().remove("vol_before").apply();
                 }
             }
+        } catch (Exception ignored) { }
+    }
+
+    private boolean lastAllowExempt;
+    private String allowedRaw = "";
+    private java.util.Set<String> allowedSet = new java.util.HashSet<>();
+
+    /** Nama paket aplikasi yang boleh dibuka saat terkunci (dari pilihan orang tua). */
+    private java.util.Set<String> allowedApps() {
+        String raw = Store.get(this, "allowed_apps");
+        if (!raw.equals(allowedRaw)) {
+            allowedRaw = raw;
+            java.util.Set<String> n = new java.util.HashSet<>();
+            try { JSONArray a = new JSONArray(raw.isEmpty() ? "[]" : raw); for (int i = 0; i < a.length(); i++) n.add(a.optString(i)); }
+            catch (Exception ignored) { }
+            allowedSet = n;
+        }
+        return allowedSet;
+    }
+
+    /** Layar sistem yang muncul di tengah pemakaian aplikasi (berbagi, izin, pemilih file): tidak mengubah status. */
+    private boolean isNeutral(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return true;
+        return pkg.equals(getPackageName()) || pkg.equals("android") || pkg.equals("com.android.systemui")
+                || pkg.contains("intentresolver") || pkg.contains("permissioncontroller") || pkg.contains("documentsui");
+    }
+
+    /** Kirim daftar aplikasi yang bisa dibuka (berikon peluncur) ke Supabase bila berubah atau tiap 6 jam. */
+    private void reportApps(String id) {
+        try {
+            PackageManager pm = getPackageManager();
+            java.util.List<android.content.pm.ResolveInfo> rs = pm.queryIntentActivities(
+                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
+            java.util.TreeMap<String, String> m = new java.util.TreeMap<>();
+            for (android.content.pm.ResolveInfo r : rs) {
+                String pkg = r.activityInfo.packageName;
+                if (pkg.equals(getPackageName())) continue;
+                m.put(pkg, String.valueOf(r.loadLabel(pm)));
+            }
+            java.util.List<java.util.Map.Entry<String, String>> es = new java.util.ArrayList<>(m.entrySet());
+            es.sort((x, y) -> x.getValue().compareToIgnoreCase(y.getValue()));
+            JSONArray arr = new JSONArray();
+            for (java.util.Map.Entry<String, String> e : es) arr.put(new JSONObject().put("p", e.getKey()).put("n", e.getValue()));
+            String sig = Integer.toHexString(arr.toString().hashCode());
+            long sentAt = Store.p(this).getLong("apps_sent_at", 0);
+            if (sig.equals(Store.get(this, "apps_sig")) && System.currentTimeMillis() - sentAt < 6 * 3600 * 1000L) return;
+            Api.rpc(this, "report_apps", Api.args("p_id", id, "p_apps", arr));
+            Store.p(this).edit().putString("apps_sig", sig).putLong("apps_sent_at", System.currentTimeMillis()).apply();
         } catch (Exception ignored) { }
     }
 
@@ -230,6 +290,7 @@ public class ChildService extends Service implements LocationListener {
                         .putString("sleep_start", d.optString("sleep_start"))
                         .putString("sleep_end", d.optString("sleep_end"))
                         .putString("phone", d.optString("parent_phone"))
+                        .putString("allowed_apps", d.optJSONArray("allowed_apps") == null ? "[]" : d.optJSONArray("allowed_apps").toString())
                         .putLong("bonus_until", d.optInt("bonus_left") > 0
                                 ? System.currentTimeMillis() + d.optInt("bonus_left") * 1000L : 0)
                         .apply();
@@ -246,7 +307,7 @@ public class ChildService extends Service implements LocationListener {
                         "p_acc", l == null ? null : (double) l.getAccuracy(), "p_loc_age", age,
                         "p_battery", level, "p_charging", charging, "p_admin", adminActive(),
                         "p_overlay", Settings.canDrawOverlays(this), "p_usage", withUsage ? usage() : null));
-                if (withUsage) lastUsage = SystemClock.elapsedRealtime();
+                if (withUsage) { lastUsage = SystemClock.elapsedRealtime(); reportApps(id); }
 
                 checkZones(id, d.optJSONArray("zones"), l);
                 boolean gps = lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
@@ -385,7 +446,7 @@ public class ChildService extends Service implements LocationListener {
             if (adminActive()) getSystemService(DevicePolicyManager.class)
                     .removeActiveAdmin(new ComponentName(this, AdminReceiver.class));
         } catch (Exception ignored) { }
-        if (overlay != null) overlay.show(false, "");
+        if (overlay != null) overlay.show(false);
         Ui.notify(this, 3, "Pemantauan dihentikan", "Ketuk untuk menghapus aplikasi dari HP ini.", MainActivity.class);
         Uninstall.prompt(this); // langsung tampil bila Android mengizinkan; bila tidak, lewat notifikasi di atas
         stopSelf();
@@ -395,7 +456,7 @@ public class ChildService extends Service implements LocationListener {
         stopped = true;
         h.removeCallbacksAndMessages(null);
         if (lm != null) lm.removeUpdates(this);
-        if (overlay != null) overlay.show(false, "");
+        if (overlay != null) overlay.show(false);
         if (wake != null && wake.isHeld()) wake.release();
         if (ringtone != null) ringtone.stop();
         io.shutdown();

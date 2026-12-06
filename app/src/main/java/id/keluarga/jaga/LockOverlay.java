@@ -11,10 +11,12 @@ import android.view.Gravity;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
 
-/** Layar "HP dikunci". Hanya telepon ke orang tua yang tersedia. */
+/** Layar "HP dikunci". Tidak ada jalan keluar ke aplikasi lain (tombol telepon dihapus sejak v1.19). */
 final class LockOverlay {
     private final Context c;
     private android.view.View view;
+    private String builtSig = "";
+    private long graceUntil;
     private final android.os.Handler hd = new android.os.Handler(android.os.Looper.getMainLooper());
     private long chatLast;
     private int chatShown;
@@ -22,25 +24,31 @@ final class LockOverlay {
     private LinearLayout chatList;
     private android.widget.TextView chatEmpty;
     private android.widget.ScrollView chatScroll;
-    private long dialUntil, graceUntil;
 
     LockOverlay(Context c) { this.c = c; }
 
-    void show(boolean wanted, String phone) {
+    void show(boolean wanted) {
         WindowManager wm = c.getSystemService(WindowManager.class);
         boolean show = wanted && Settings.canDrawOverlays(c);
         if (!show) {
             if (view != null) { chatStop(); try { wm.removeView(view); } catch (Exception ignored) { } view = null; }
             return;
         }
-        if (view != null) return;
+        String sig = Store.get(c, "allowed_apps");
+        if (view != null) {
+            if (sig.equals(builtSig)) return;
+            chatStop(); // pilihan aplikasi berubah: bangun ulang layar kunci
+            try { wm.removeView(view); } catch (Exception ignored) { }
+            view = null;
+        }
+        builtSig = sig;
         LinearLayout l = Ui.column(c);
         l.setGravity(Gravity.CENTER);
         l.setBackgroundColor(Color.rgb(15, 118, 110));
         android.widget.TextView t = Ui.text(l, "🔒\nHP dikunci oleh orang tua", 24);
         t.setTextColor(Color.WHITE);
         t.setGravity(Gravity.CENTER);
-        if (!phone.isEmpty()) Ui.button(l, "📞 Telepon orang tua", () -> dial(phone));
+        addAllowedApps(l);
         Ui.button(l, "⏰ Minta tambahan waktu", () -> ChildActions.requestTime(c));
         android.widget.EditText et = new android.widget.EditText(c);
         et.setHint("Tulis pesan untuk orang tua");
@@ -135,6 +143,42 @@ final class LockOverlay {
         } catch (Exception ignored) { }
     }
 
+    /** Aplikasi pilihan orang tua yang boleh dibuka saat terkunci (tombol peluncur). */
+    private void addAllowedApps(LinearLayout l) {
+        if (!new Foreground(c).available()) return; // tanpa Akses data pemakaian, penutup tidak bisa tahu kapan anak keluar dari aplikasi
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(builtSig.isEmpty() ? "[]" : builtSig);
+            android.content.pm.PackageManager pm = c.getPackageManager();
+            boolean header = false;
+            for (int i = 0; i < a.length(); i++) {
+                String pkg = a.optString(i);
+                Intent it = pm.getLaunchIntentForPackage(pkg);
+                if (it == null) continue;
+                if (!header) {
+                    android.widget.TextView h2 = Ui.text(l, "Aplikasi yang diizinkan orang tua:", 14);
+                    h2.setTextColor(Color.rgb(204, 251, 241));
+                    h2.setGravity(Gravity.CENTER);
+                    header = true;
+                }
+                String label;
+                try { label = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0))); } catch (Exception e) { label = pkg; }
+                Ui.button(l, "📱 " + label, () -> launch(pkg));
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void launch(String pkg) {
+        graceUntil = SystemClock.elapsedRealtime() + 4000; // beri waktu aplikasi tampil sebelum diperiksa
+        show(false);
+        try {
+            Intent it = c.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (it != null) c.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception ignored) { }
+    }
+
+    /** 4 detik setelah anak menekan tombol aplikasi. */
+    boolean grace() { return SystemClock.elapsedRealtime() < graceUntil; }
+
     private void chatSend(android.widget.EditText fi, boolean urgent) {
         String t = fi.getText().toString().trim();
         if (t.isEmpty()) return;
@@ -186,22 +230,5 @@ final class LockOverlay {
 
     private void chatStop() {
         if (chatTick != null) { hd.removeCallbacks(chatTick); chatTick = null; }
-    }
-
-    /** Tombol telepon baru ditekan (45 detik terakhir)? */
-    boolean dialing() { return SystemClock.elapsedRealtime() < dialUntil; }
-
-    /** 3 detik pertama: beri waktu aplikasi telepon muncul. */
-    boolean grace() { return SystemClock.elapsedRealtime() < graceUntil; }
-
-    private void dial(String number) {
-        long now = SystemClock.elapsedRealtime();
-        dialUntil = now + 45000;
-        graceUntil = now + 3000;
-        show(false, ""); // layar kunci dibuka hanya untuk aplikasi telepon; ChildService memasangnya lagi bila aplikasi lain yang tampil
-        try {
-            c.startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        } catch (Exception ignored) { }
     }
 }

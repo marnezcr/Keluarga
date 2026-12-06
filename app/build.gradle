@@ -10,8 +10,8 @@ android {
         applicationId 'id.keluarga.jaga'
         minSdk 26
         targetSdk 34
-        versionCode 18
-        versionName "1.17"
+        versionCode 21
+        versionName "1.20"
         buildConfigField 'String', 'SUPABASE_URL', cfg('SUPABASE_URL')
         buildConfigField 'String', 'SUPABASE_ANON_KEY', cfg('SUPABASE_ANON_KEY')
     }
